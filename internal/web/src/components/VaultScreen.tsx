@@ -3,7 +3,13 @@ import { api, ApiError } from '../api'
 import type { Entry, EntryInput, Status } from '../types'
 import { categoryColor, formatClock } from '../lib/format'
 import { filterEntries } from '../lib/filter'
-import { applyFontScale, loadFontScale, saveFontScale } from '../lib/preferences'
+import {
+  applyFontScale,
+  loadClipboardClearDelay,
+  loadFontScale,
+  saveClipboardClearDelay,
+  saveFontScale,
+} from '../lib/preferences'
 import { cancelSensitiveClear, copyToClipboard, flushSensitiveClear, scheduleSensitiveClear } from '../lib/clipboard'
 import { useIdleLock } from '../hooks/useIdleLock'
 import { CategoryManager } from './CategoryManager'
@@ -43,6 +49,7 @@ export function VaultScreen({ status, onLocked }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [donationOpen, setDonationOpen] = useState(false)
   const [fontScale, setFontScale] = useState<number>(loadFontScale)
+  const [clipboardClearMs, setClipboardClearMs] = useState<number>(loadClipboardClearDelay)
   const [toasts, setToasts] = useState<Toast[]>([])
   const narrow = useNarrowLayout()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -266,6 +273,12 @@ export function VaultScreen({ status, onLocked }: Props) {
     saveFontScale(value)
   }, [])
 
+  const changeClipboardClear = useCallback((ms: number) => {
+    setClipboardClearMs(ms)
+    saveClipboardClearDelay(ms)
+    cancelSensitiveClear() // 立即生效：取消已排程的清空
+  }, [])
+
   const changePassword = useCallback(
     async (current: string, next: string) => {
       try {
@@ -483,6 +496,8 @@ export function VaultScreen({ status, onLocked }: Props) {
         <SettingsDialog
           scale={fontScale}
           onChange={changeFontScale}
+          clipboardClearMs={clipboardClearMs}
+          onClipboardClearChange={changeClipboardClear}
           onChangePassword={changePassword}
           onClose={() => setSettingsOpen(false)}
         />

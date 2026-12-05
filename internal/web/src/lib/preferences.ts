@@ -32,3 +32,35 @@ export function saveFontScale(value: number) {
     // 存储失败时仅本次会话生效
   }
 }
+
+const CLIPBOARD_CLEAR_KEY = 'spm.clipboard-clear-ms'
+
+export type ClipboardClearOption = { value: number; label: string }
+
+// 复制口令后的自动清空时长；value 为 0 表示不自动清空。
+export const CLIPBOARD_CLEAR_OPTIONS: ClipboardClearOption[] = [
+  { value: 15_000, label: '15 秒' },
+  { value: 25_000, label: '25 秒' },
+  { value: 60_000, label: '60 秒' },
+  { value: 0, label: '从不' },
+]
+
+export const DEFAULT_CLIPBOARD_CLEAR_MS = 25_000
+
+export function loadClipboardClearDelay(): number {
+  try {
+    const saved = Number(localStorage.getItem(CLIPBOARD_CLEAR_KEY))
+    if (CLIPBOARD_CLEAR_OPTIONS.some((item) => item.value === saved)) return saved
+  } catch {
+    // localStorage 不可用时使用默认值
+  }
+  return DEFAULT_CLIPBOARD_CLEAR_MS
+}
+
+export function saveClipboardClearDelay(ms: number) {
+  try {
+    localStorage.setItem(CLIPBOARD_CLEAR_KEY, String(ms))
+  } catch {
+    // 存储失败时仅本次会话生效
+  }
+}

@@ -1,5 +1,6 @@
-/** 复制口令等敏感内容后，隔多久自动清空剪贴板。 */
-export const SENSITIVE_CLEAR_DELAY_MS = 25_000
+import { loadClipboardClearDelay } from './preferences'
+
+// 复制口令等敏感内容后，隔多久自动清空剪贴板（时长可在设置里配置，0 表示不清空）。
 
 let clearTimer: ReturnType<typeof setTimeout> | null = null
 let lastSensitive: string | null = null
@@ -56,9 +57,13 @@ async function clearIfStill(value: string): Promise<void> {
   }
 }
 
-/** 定时清空最近一次复制的敏感内容；重复调用会重置计时器。 */
+/** 定时清空最近一次复制的敏感内容；重复调用会重置计时器。用户禁用时不做任何事。 */
 export function scheduleSensitiveClear(value: string, onCleared?: () => void): void {
   cancelSensitiveClear()
+  const delay = loadClipboardClearDelay()
+  if (delay <= 0) {
+    return
+  }
   lastSensitive = value
   clearTimer = setTimeout(() => {
     clearTimer = null
@@ -66,7 +71,7 @@ export function scheduleSensitiveClear(value: string, onCleared?: () => void): v
     lastSensitive = null
     if (expected === null) return
     void clearIfStill(expected).then(() => onCleared?.())
-  }, SENSITIVE_CLEAR_DELAY_MS)
+  }, delay)
 }
 
 /** 取消待执行的自动清空（例如用户随后复制了非敏感内容）。 */
@@ -78,7 +83,7 @@ export function cancelSensitiveClear(): void {
   lastSensitive = null
 }
 
-/** 锁定/离开页面时立即触发：若敏感内容仍在剪贴板则清空，并取消计时器。 */
+/** 锁定/离开页面时立即触发：若敏感内容仍在剪贴板则清空，并取消计时器；用户禁用自动清空时跳过。 */
 export function flushSensitiveClear(): void {
   if (clearTimer !== null) {
     clearTimeout(clearTimer)
@@ -86,7 +91,7 @@ export function flushSensitiveClear(): void {
   }
   const expected = lastSensitive
   lastSensitive = null
-  if (expected !== null) {
-    void clearIfStill(expected)
-  }
+  if (expected === null) return
+  if (loadClipboardClearDelay() <= 0) return
+  void clearIfStill(expected)
 }

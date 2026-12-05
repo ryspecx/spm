@@ -122,11 +122,32 @@ type Vault struct {
 	dekBox  []byte // 由 KEK 包装后的 dek（nonce||密文），随文件头保存
 	params  alg.KDFParams
 	entries []Entry
+	index   map[string]int // 条目 ID → entries 下标，让按 ID 查找为 O(1)
 	cats    []string
 }
 
 func New(path string) *Vault {
 	return &Vault{path: path}
+}
+
+// rebuildIndexLocked 依据当前 entries 重建 ID 下标索引，调用方必须持有锁。
+func (v *Vault) rebuildIndexLocked() {
+	idx := make(map[string]int, len(v.entries))
+	for i := range v.entries {
+		idx[v.entries[i].ID] = i
+	}
+	v.index = idx
+}
+
+// findLocked 返回指定 ID 在 entries 中的下标，不存在返回 -1；调用方必须持有锁。
+func (v *Vault) findLocked(id string) int {
+	if v.index == nil {
+		v.rebuildIndexLocked()
+	}
+	if i, ok := v.index[id]; ok {
+		return i
+	}
+	return -1
 }
 
 func (v *Vault) Exists() bool {
@@ -181,6 +202,7 @@ func (v *Vault) Create(password string) error {
 	v.dekBox = dekBox
 	v.params = params
 	v.entries = []Entry{}
+	v.index = map[string]int{}
 	v.cats = seedCategories()
 	if err := v.persistLocked(); err != nil {
 		alg.Wipe(v.dek)
@@ -246,6 +268,7 @@ func (v *Vault) Unlock(password string) error {
 	v.dekBox = dekBox
 	v.params = params
 	v.entries = p.Entries
+	v.rebuildIndexLocked()
 	v.cats = cats
 	if dirty {
 		if err := v.persistLocked(); err != nil {
@@ -340,6 +363,7 @@ func (v *Vault) clearLocked() {
 		v.entries[i] = Entry{}
 	}
 	v.entries = nil
+	v.index = nil
 	v.cats = nil
 	v.params = alg.KDFParams{}
 }
@@ -363,10 +387,8 @@ func (v *Vault) EntryPassword(id string) (string, error) {
 	if v.dek == nil {
 		return "", ErrLocked
 	}
-	for _, e := range v.entries {
-		if e.ID == id {
-			return e.Password, nil
-		}
+	if i := v.findLocked(id); i >= 0 {
+		return v.entries[i].Password, nil
 	}
 	return "", ErrEntryMissing
 }
@@ -378,10 +400,8 @@ func (v *Vault) EntryNotes(id string) (string, error) {
 	if v.dek == nil {
 		return "", ErrLocked
 	}
-	for _, e := range v.entries {
-		if e.ID == id {
-			return e.Notes, nil
-		}
+	if i := v.findLocked(id); i >= 0 {
+		return v.entries[i].Notes, nil
 	}
 	return "", ErrEntryMissing
 }
@@ -407,8 +427,10 @@ func (v *Vault) Add(e Entry) (Entry, error) {
 	prevCats := v.cats
 	v.cats = withCategory(v.cats, clean.Category)
 	v.entries = append(v.entries, clean)
+	v.index[clean.ID] = len(v.entries) - 1
 	if err := v.persistLocked(); err != nil {
 		v.entries = v.entries[:len(v.entries)-1]
+		delete(v.index, clean.ID)
 		v.cats = prevCats
 		return Entry{}, err
 	}
@@ -432,13 +454,7 @@ func (v *Vault) Update(e Entry) (Entry, error) {
 		return Entry{}, ErrLocked
 	}
 
-	idx := -1
-	for i := range v.entries {
-		if v.entries[i].ID == e.ID {
-			idx = i
-			break
-		}
-	}
+	idx := v.findLocked(e.ID)
 	if idx < 0 {
 		return Entry{}, ErrEntryMissing
 	}
@@ -472,13 +488,7 @@ func (v *Vault) Delete(id string) error {
 		return ErrLocked
 	}
 
-	idx := -1
-	for i := range v.entries {
-		if v.entries[i].ID == id {
-			idx = i
-			break
-		}
-	}
+	idx := v.findLocked(id)
 	if idx < 0 {
 		return ErrEntryMissing
 	}
@@ -487,8 +497,10 @@ func (v *Vault) Delete(id string) error {
 	copy(prev, v.entries)
 
 	v.entries = append(v.entries[:idx], v.entries[idx+1:]...)
+	v.rebuildIndexLocked()
 	if err := v.persistLocked(); err != nil {
 		v.entries = prev
+		v.rebuildIndexLocked()
 		return err
 	}
 	return nil

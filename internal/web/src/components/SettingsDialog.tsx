@@ -1,19 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { FONT_SCALES } from '../lib/preferences'
+import { CLIPBOARD_CLEAR_OPTIONS, FONT_SCALES } from '../lib/preferences'
 import { useStrength, validateMasterPassword, MIN_MASTER_LENGTH } from '../lib/password'
-import { ArrowLeftIcon, CloseIcon, LockIcon, SettingsIcon } from './Icons'
+import { ArrowLeftIcon, CloseIcon, LockIcon, SettingsIcon, ShieldIcon } from './Icons'
 
 type Props = {
   scale: number
   onChange: (value: number) => void
+  clipboardClearMs: number
+  onClipboardClearChange: (ms: number) => void
   onChangePassword: (current: string, next: string) => Promise<void>
   onClose: () => void
 }
 
-type View = 'menu' | 'appearance' | 'password'
+type View = 'menu' | 'appearance' | 'security' | 'password'
 
-export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: Props) {
+export function SettingsDialog({
+  scale,
+  onChange,
+  clipboardClearMs,
+  onClipboardClearChange,
+  onChangePassword,
+  onClose,
+}: Props) {
   const [view, setView] = useState<View>('menu')
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -65,7 +74,8 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
     }
   }
 
-  const title = view === 'menu' ? '设置' : view === 'appearance' ? '页面设置' : '修改主密码'
+  const title =
+    view === 'menu' ? '设置' : view === 'appearance' ? '页面设置' : view === 'security' ? '安全设置' : '修改主密码'
 
   return (
     <div
@@ -114,6 +124,22 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
                 </span>
               </button>
 
+              <button type="button" className="settings-menu-row" onClick={() => setView('security')}>
+                <span className="menu-icon">
+                  <ShieldIcon size={17} />
+                </span>
+                <span className="menu-text">
+                  <b>安全</b>
+                  <em>
+                    剪贴板自动清空 · 当前{' '}
+                    {CLIPBOARD_CLEAR_OPTIONS.find((o) => o.value === clipboardClearMs)?.label}
+                  </em>
+                </span>
+                <span className="menu-arrow" aria-hidden="true">
+                  <ArrowLeftIcon size={16} />
+                </span>
+              </button>
+
               <button type="button" className="settings-menu-row" onClick={() => setView('password')}>
                 <span className="menu-icon">
                   <LockIcon size={17} />
@@ -155,6 +181,34 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
                 </div>
               </div>
               <p className="settings-preview">Secure Password Manager · 保险库条目 · 0123</p>
+            </section>
+          )}
+
+          {view === 'security' && (
+            <section className="settings-section" aria-labelledby="clipboard-title">
+              <div className="settings-section-head">
+                <h3 id="clipboard-title">剪贴板自动清空</h3>
+                <p>复制口令后，超过设定时长自动清空剪贴板；选择「从不」则不会自动清空（包括锁定保险库时）。</p>
+              </div>
+              <div className="settings-row">
+                <div className="settings-label">
+                  <span>清空延迟</span>
+                  <em>当前 {CLIPBOARD_CLEAR_OPTIONS.find((o) => o.value === clipboardClearMs)?.label}</em>
+                </div>
+                <div className="seg" role="group" aria-label="剪贴板自动清空延迟">
+                  {CLIPBOARD_CLEAR_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={clipboardClearMs === option.value ? 'fs-chip active' : 'fs-chip'}
+                      aria-pressed={clipboardClearMs === option.value}
+                      onClick={() => onClipboardClearChange(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </section>
           )}
 
