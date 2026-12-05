@@ -4,6 +4,7 @@ import type { Entry, EntryInput, Status } from '../types'
 import { categoryColor, formatClock } from '../lib/format'
 import { filterEntries } from '../lib/filter'
 import { applyFontScale, loadFontScale, saveFontScale } from '../lib/preferences'
+import { cancelSensitiveClear, copyToClipboard, flushSensitiveClear, scheduleSensitiveClear } from '../lib/clipboard'
 import { useIdleLock } from '../hooks/useIdleLock'
 import { CategoryManager } from './CategoryManager'
 import { DonationDialog } from './DonationDialog'
@@ -71,6 +72,7 @@ export function VaultScreen({ status, onLocked }: Props) {
   const lock = useCallback(async () => {
     if (locking.current) return
     locking.current = true
+    flushSensitiveClear()
     try {
       await api.lock()
     } catch {
@@ -123,6 +125,11 @@ export function VaultScreen({ status, onLocked }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [lock])
 
+  // 离开保险库（锁定/卸载）时，若口令仍在剪贴板则立即清空。
+  useEffect(() => {
+    return () => flushSensitiveClear()
+  }, [])
+
   const counts = useMemo(() => {
     const map = new Map<string, number>()
     for (const entry of entries) {
@@ -159,8 +166,13 @@ export function VaultScreen({ status, onLocked }: Props) {
         return
       }
       try {
-        await navigator.clipboard.writeText(value)
+        await copyToClipboard(value)
         notify(`${label}已复制到剪贴板`)
+        if (label === '口令') {
+          scheduleSensitiveClear(value, () => notify('剪贴板已自动清空'))
+        } else {
+          cancelSensitiveClear()
+        }
       } catch {
         notify('复制失败，请手动选择文本')
       }
@@ -340,7 +352,7 @@ export function VaultScreen({ status, onLocked }: Props) {
               ref={searchRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索标题、账号、分类、备注…"
+              placeholder="搜索标题、账号、分类…"
               aria-label="搜索条目"
               spellCheck={false}
             />

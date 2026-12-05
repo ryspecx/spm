@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Entry } from '../types'
 import { api } from '../api'
 import { categoryColor, formatDateTime } from '../lib/format'
@@ -16,7 +16,25 @@ export function EntryDetail({ entry, onEdit, onDelete, onCopy, onError }: Props)
   const [reveal, setReveal] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [password, setPassword] = useState<string | null>(null)
+  const [notes, setNotes] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    api
+      .fetchNotes(entry.id)
+      .then((n) => {
+        if (active) setNotes(n)
+      })
+      .catch((err) => {
+        if (!active) return
+        onError(err)
+        setNotes('')
+      })
+    return () => {
+      active = false
+    }
+  }, [entry.id, onError])
 
   async function loadPassword(): Promise<string> {
     if (password !== null) return password
@@ -132,7 +150,7 @@ export function EntryDetail({ entry, onEdit, onDelete, onCopy, onError }: Props)
 
       <section className="notes">
         <h3>备注</h3>
-        <p>{entry.notes || '暂无备注。'}</p>
+        <p>{notes === null ? '加载中…' : notes || '暂无备注。'}</p>
       </section>
 
       <footer className="detail-meta">

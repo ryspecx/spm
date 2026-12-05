@@ -371,6 +371,21 @@ func (v *Vault) EntryPassword(id string) (string, error) {
 	return "", ErrEntryMissing
 }
 
+// EntryNotes 返回指定条目的备注，供前端按需拉取，避免列表批量暴露。
+func (v *Vault) EntryNotes(id string) (string, error) {
+	v.u.Lock()
+	defer v.u.Unlock()
+	if v.dek == nil {
+		return "", ErrLocked
+	}
+	for _, e := range v.entries {
+		if e.ID == id {
+			return e.Notes, nil
+		}
+	}
+	return "", ErrEntryMissing
+}
+
 // Add 新增条目并立即落盘。
 func (v *Vault) Add(e Entry) (Entry, error) {
 	clean, err := sanitize(e)

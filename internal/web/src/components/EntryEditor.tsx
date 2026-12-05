@@ -35,7 +35,7 @@ export function EntryEditor({ entry, categories, onClose, onSave, onError }: Pro
           password: '',
           email: entry.email,
           phone: entry.phone,
-          notes: entry.notes,
+          notes: '',
         }
       : EMPTY,
   )
@@ -43,6 +43,8 @@ export function EntryEditor({ entry, categories, onClose, onSave, onError }: Pro
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pwLoaded, setPwLoaded] = useState(false)
+  // 编辑已有条目时备注不在列表里，需按需拉取后预填；未就绪前禁止保存，避免空备注覆盖原值。
+  const [notesReady, setNotesReady] = useState(() => !entry)
   const titleRef = useRef<HTMLInputElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -59,6 +61,25 @@ export function EntryEditor({ entry, categories, onClose, onSave, onError }: Pro
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  useEffect(() => {
+    if (!entry) return
+    let active = true
+    api
+      .fetchNotes(entry.id)
+      .then((n) => {
+        if (!active) return
+        setDraft((prev) => ({ ...prev, notes: n }))
+        setNotesReady(true)
+      })
+      .catch((err) => {
+        if (!active) return
+        onError(err)
+      })
+    return () => {
+      active = false
+    }
+  }, [entry, onError])
 
   const update = (key: keyof Draft) => (event: { target: { value: string } }) => {
     setDraft((prev) => ({ ...prev, [key]: event.target.value }))
@@ -93,6 +114,7 @@ export function EntryEditor({ entry, categories, onClose, onSave, onError }: Pro
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
+    if (entry && !notesReady) return
     if (!draft.title.trim()) {
       setError('请填写标题')
       titleRef.current?.focus()
@@ -223,7 +245,14 @@ export function EntryEditor({ entry, categories, onClose, onSave, onError }: Pro
 
           <label className="field wide">
             <span className="field-label">备注</span>
-            <textarea value={draft.notes} onChange={update('notes')} maxLength={8000} rows={4} placeholder="安全问题、恢复码、备用联系方式…" />
+            <textarea
+              value={draft.notes}
+              onChange={update('notes')}
+              maxLength={8000}
+              rows={4}
+              disabled={!!entry && !notesReady}
+              placeholder={entry && !notesReady ? '正在加载备注…' : '安全问题、恢复码、备用联系方式…'}
+            />
           </label>
         </div>
 
@@ -239,7 +268,7 @@ export function EntryEditor({ entry, categories, onClose, onSave, onError }: Pro
             <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
               取消
             </button>
-            <button type="submit" className="btn primary" disabled={busy}>
+            <button type="submit" className="btn primary" disabled={busy || (!!entry && !notesReady)}>
               {busy ? '保存中…' : '保存条目'}
             </button>
           </div>

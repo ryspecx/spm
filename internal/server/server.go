@@ -82,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /api/entries", s.auth(http.HandlerFunc(s.handleListEntries)))
 	mux.Handle("GET /api/entries/{id}/password", s.auth(http.HandlerFunc(s.handleGetPassword)))
+	mux.Handle("GET /api/entries/{id}/notes", s.auth(http.HandlerFunc(s.handleGetNotes)))
 	mux.Handle("POST /api/entries", s.auth(s.decrypt(s.handleAddEntry)))
 	mux.Handle("PUT /api/entries/{id}", s.auth(s.decrypt(s.handleUpdateEntry)))
 	mux.Handle("DELETE /api/entries/{id}", s.auth(http.HandlerFunc(s.handleDeleteEntry)))
@@ -232,7 +233,7 @@ func (s *Server) handleLock(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"unlocked": false})
 }
 
-// entryView 是条目对外的可见字段，列表与写回响应都不携带口令。
+// entryView 是条目对外的可见字段：列表与写回响应不携带口令与备注，二者均按需拉取。
 type entryView struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
@@ -240,7 +241,6 @@ type entryView struct {
 	Username  string    `json:"username"`
 	Email     string    `json:"email"`
 	Phone     string    `json:"phone"`
-	Notes     string    `json:"notes"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -248,7 +248,7 @@ type entryView struct {
 func toView(e vault.Entry) entryView {
 	return entryView{
 		ID: e.ID, Title: e.Title, Category: e.Category, Username: e.Username,
-		Email: e.Email, Phone: e.Phone, Notes: e.Notes,
+		Email: e.Email, Phone: e.Phone,
 		CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
@@ -278,6 +278,20 @@ func (s *Server) handleGetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeEncrypted(w, http.StatusOK, key, map[string]string{"password": pw})
+}
+
+func (s *Server) handleGetNotes(w http.ResponseWriter, r *http.Request) {
+	key := sessionKeyFromContext(r)
+	if len(key) == 0 {
+		writeError(w, http.StatusUnauthorized, "保险库已锁定")
+		return
+	}
+	notes, err := s.store.EntryNotes(r.PathValue("id"))
+	if err != nil {
+		writeVaultError(w, err)
+		return
+	}
+	writeEncrypted(w, http.StatusOK, key, map[string]string{"notes": notes})
 }
 
 func (s *Server) handleAddEntry(w http.ResponseWriter, r *http.Request) {

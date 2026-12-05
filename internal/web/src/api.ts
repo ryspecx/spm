@@ -156,6 +156,13 @@ export const api = {
     return (JSON.parse(json) as { password: string }).password
   },
 
+  fetchNotes: async (id: string): Promise<string> => {
+    await ensureSessionKey()
+    const env = await request<Envelope>(`/api/entries/${encodeURIComponent(id)}/notes`)
+    const json = await crypto.decryptSession(env)
+    return (JSON.parse(json) as { notes: string }).notes
+  },
+
   categories: async (): Promise<string[]> => {
     const data = await request<{ categories: string[] | null }>('/api/categories')
     return data.categories ?? []
