@@ -16,10 +16,12 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ryspecx/spm/internal/config"
 	"github.com/ryspecx/spm/internal/vault"
 )
 
@@ -39,9 +41,10 @@ type Server struct {
 	guard *guard
 	idle  time.Duration
 	priv  *rsa.PrivateKey // 进程内内存驻留，重启即轮换
+	cfg   config.Config
 }
 
-func New(store *vault.Vault, ui http.Handler) *Server {
+func New(store *vault.Vault, ui http.Handler, cfg config.Config) *Server {
 	priv, err := generateKeyPair()
 	if err != nil {
 		log.Fatalf("生成 RSA 密钥对失败: %v", err)
@@ -53,6 +56,7 @@ func New(store *vault.Vault, ui http.Handler) *Server {
 		guard: &guard{},
 		idle:  idleTimeout,
 		priv:  priv,
+		cfg:   cfg,
 	}
 }
 
@@ -92,12 +96,41 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/categories/{name}", s.auth(http.HandlerFunc(s.handleRenameCategory)))
 	mux.Handle("DELETE /api/categories/{name}", s.auth(http.HandlerFunc(s.handleDeleteCategory)))
 
+	mux.Handle("GET /api/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
+	mux.Handle("PUT /api/settings/port", s.auth(http.HandlerFunc(s.handleUpdatePort)))
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "接口不存在")
 	})
 	mux.Handle("/", s.ui)
 
-	return securityHeaders(logRequests(mux))
+	return securityHeaders(logRequests(s.originGuard(mux)))
+}
+
+// originGuard 对所有写操作（非 GET/HEAD/OPTIONS）校验 Origin，
+// 仅允许来自本机回环地址的请求，纵深防御 CSRF。同源请求可能不带 Origin 头，此时放行。
+func (s *Server) originGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && !s.isAllowedOrigin(origin) {
+			writeError(w, http.StatusForbidden, "非法来源")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) isAllowedOrigin(origin string) bool {
+	for _, host := range []string{"127.0.0.1", "localhost"} {
+		if origin == "http://"+host+":"+strconv.Itoa(s.cfg.Port) {
+			return true
+		}
+	}
+	return false
 }
 
 type statusResponse struct {
@@ -120,6 +153,44 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		IdleSeconds: int(s.idle.Seconds()),
 		Version:     Version,
 	})
+}
+
+type settingsResponse struct {
+	Port int `json:"port"`
+}
+
+// handleGetSettings 返回当前应用配置（解锁后可见）。
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, settingsResponse{Port: s.cfg.Port})
+}
+
+type updatePortRequest struct {
+	Port int `json:"port"`
+}
+
+// handleUpdatePort 修改监听端口并写入配置；需重启后生效。
+func (s *Server) handleUpdatePort(w http.ResponseWriter, r *http.Request) {
+	var req updatePortRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		return
+	}
+	next := s.cfg
+	next.Port = req.Port
+	if err := next.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Port == s.cfg.Port {
+		writeJSON(w, http.StatusOK, map[string]any{"restartRequired": false})
+		return
+	}
+	if err := config.Save(next); err != nil {
+		log.Printf("保存配置失败: %v", err)
+		writeError(w, http.StatusInternalServerError, "保存配置失败")
+		return
+	}
+	s.cfg = next
+	writeJSON(w, http.StatusOK, map[string]any{"restartRequired": true})
 }
 
 // handlePublicKey 向前端下发 RSA 公钥（JWK），用于加密会话密钥与主密码。

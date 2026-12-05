@@ -1568,6 +1568,40 @@ textarea {
   gap: 4px;
 }
 
+.port-editor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.port-host {
+  font-family: var(--mono);
+  font-size: calc(13px * var(--fs-scale));
+  color: var(--dim);
+}
+
+.port-editor input {
+  width: 88px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: calc(13px * var(--fs-scale));
+  font-family: var(--mono);
+}
+
+.port-editor input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.settings-hint {
+  margin: 8px 0 0;
+  font-size: calc(12px * var(--fs-scale));
+  color: var(--accent);
+}
+
 .settings-preview {
   margin: 0;
   padding: 11px 13px;

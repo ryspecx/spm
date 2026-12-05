@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { api } from '../api'
 import { CLIPBOARD_CLEAR_OPTIONS, FONT_SCALES } from '../lib/preferences'
 import { useStrength, validateMasterPassword, MIN_MASTER_LENGTH } from '../lib/password'
 import { ArrowLeftIcon, CloseIcon, LockIcon, SettingsIcon, ShieldIcon } from './Icons'
@@ -29,6 +30,10 @@ export function SettingsDialog({
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [port, setPort] = useState<number | null>(null)
+  const [portInput, setPortInput] = useState('')
+  const [savingPort, setSavingPort] = useState(false)
+  const [portSaved, setPortSaved] = useState(false)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const busyRef = useRef(busy)
@@ -42,6 +47,37 @@ export function SettingsDialog({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  // 进入安全设置时拉取当前端口。
+  useEffect(() => {
+    if (view !== 'security' || port !== null) return
+    api
+      .fetchSettings()
+      .then((s) => {
+        setPort(s.port)
+        setPortInput(String(s.port))
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : '读取设置失败'))
+  }, [view, port])
+
+  async function savePort() {
+    const n = Number(portInput)
+    if (!Number.isInteger(n) || n < 1 || n > 65535) {
+      setError('端口必须是 1-65535 的整数')
+      return
+    }
+    setSavingPort(true)
+    setError('')
+    try {
+      const res = await api.updatePort(n)
+      setPort(n)
+      setPortSaved(res.restartRequired)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSavingPort(false)
+    }
+  }
 
   async function submitPassword(event: FormEvent) {
     event.preventDefault()
@@ -185,31 +221,69 @@ export function SettingsDialog({
           )}
 
           {view === 'security' && (
-            <section className="settings-section" aria-labelledby="clipboard-title">
-              <div className="settings-section-head">
-                <h3 id="clipboard-title">剪贴板自动清空</h3>
-                <p>复制口令后，超过设定时长自动清空剪贴板；选择「从不」则不会自动清空（包括锁定保险库时）。</p>
-              </div>
-              <div className="settings-row">
-                <div className="settings-label">
-                  <span>清空延迟</span>
-                  <em>当前 {CLIPBOARD_CLEAR_OPTIONS.find((o) => o.value === clipboardClearMs)?.label}</em>
+            <>
+              <section className="settings-section" aria-labelledby="clipboard-title">
+                <div className="settings-section-head">
+                  <h3 id="clipboard-title">剪贴板自动清空</h3>
+                  <p>复制口令后，超过设定时长自动清空剪贴板；选择「从不」则不会自动清空（包括锁定保险库时）。</p>
                 </div>
-                <div className="seg" role="group" aria-label="剪贴板自动清空延迟">
-                  {CLIPBOARD_CLEAR_OPTIONS.map((option) => (
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>清空延迟</span>
+                    <em>当前 {CLIPBOARD_CLEAR_OPTIONS.find((o) => o.value === clipboardClearMs)?.label}</em>
+                  </div>
+                  <div className="seg" role="group" aria-label="剪贴板自动清空延迟">
+                    {CLIPBOARD_CLEAR_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={clipboardClearMs === option.value ? 'fs-chip active' : 'fs-chip'}
+                        aria-pressed={clipboardClearMs === option.value}
+                        onClick={() => onClipboardClearChange(option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-section" aria-labelledby="bind-title">
+                <div className="settings-section-head">
+                  <h3 id="bind-title">监听地址</h3>
+                  <p>仅监听本机回环地址 127.0.0.1，可在此修改服务端口；保存后需重启应用生效。</p>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>服务端口</span>
+                    <em>当前 127.0.0.1:{port === null ? '—' : port}</em>
+                  </div>
+                  <div className="port-editor">
+                    <span className="port-host">127.0.0.1 :</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={portInput}
+                      onChange={(event) => {
+                        setPortInput(event.target.value)
+                        setPortSaved(false)
+                        setError('')
+                      }}
+                      disabled={port === null || savingPort}
+                    />
                     <button
-                      key={option.value}
                       type="button"
-                      className={clipboardClearMs === option.value ? 'fs-chip active' : 'fs-chip'}
-                      aria-pressed={clipboardClearMs === option.value}
-                      onClick={() => onClipboardClearChange(option.value)}
+                      onClick={savePort}
+                      disabled={port === null || savingPort || portInput === String(port)}
                     >
-                      {option.label}
+                      {savingPort ? '保存中…' : '保存'}
                     </button>
-                  ))}
+                  </div>
+                  {portSaved && <p className="settings-hint">已保存，请重启应用使新端口生效。</p>}
                 </div>
-              </div>
-            </section>
+              </section>
+            </>
           )}
 
           {view === 'password' && (

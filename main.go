@@ -3,35 +3,47 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/ryspecx/spm/internal/config"
 	"github.com/ryspecx/spm/internal/server"
+	"github.com/ryspecx/spm/internal/singleinstance"
 	"github.com/ryspecx/spm/internal/vault"
 	"github.com/ryspecx/spm/internal/webui"
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "HTTP 监听地址（默认仅本机可访问）")
-	dataDir := flag.String("data", "data", "保险库数据目录")
-	flag.Parse()
+	// 单实例检测：防止多进程同时操作 vault 或绑定到不同端口。
+	release, already, err := singleinstance.Acquire(config.DataDir())
+	if err != nil {
+		log.Fatalf("单实例检测失败: %v", err)
+	}
+	if already {
+		log.Fatalf("检测到 SPM 已在运行，已阻止重复启动。如需更换端口，请先关闭已有实例后再启动。")
+	}
+	defer release()
 
-	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Printf("配置读取失败，使用默认配置: %v", err)
+		cfg = config.Default()
+	}
+
+	if err := os.MkdirAll(config.DataDir(), 0o700); err != nil {
 		log.Fatalf("创建数据目录失败: %v", err)
 	}
 
-	store := vault.New(filepath.Join(*dataDir, "vault.spm"))
-	srv := server.New(store, webui.Handler())
+	store := vault.New(config.VaultPath())
+	srv := server.New(store, webui.Handler(), cfg)
 	srv.StartAutoLock()
 
 	httpSrv := &http.Server{
-		Addr:              *addr,
+		Addr:              cfg.BindAddr(),
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -40,7 +52,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("SPM 安全密码管理器已启动: http://%s", *addr)
+		log.Printf("SPM 安全密码管理器已启动: http://%s", cfg.BindAddr())
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("服务启动失败: %v", err)
 		}
