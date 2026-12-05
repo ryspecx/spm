@@ -3,7 +3,6 @@ export type Entry = {
   title: string
   category: string
   username: string
-  password: string
   email: string
   phone: string
   notes: string
@@ -11,7 +10,9 @@ export type Entry = {
   updatedAt: string
 }
 
-export type EntryInput = Omit<Entry, 'id' | 'createdAt' | 'updatedAt'>
+export type EntryInput = Omit<Entry, 'id' | 'createdAt' | 'updatedAt'> & {
+  password: string
+}
 
 export type Status = {
   initialized: boolean

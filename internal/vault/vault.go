@@ -356,6 +356,21 @@ func (v *Vault) Entries() ([]Entry, error) {
 	return out, nil
 }
 
+// EntryPassword 返回指定条目的口令，供前端按需拉取，避免列表批量暴露。
+func (v *Vault) EntryPassword(id string) (string, error) {
+	v.u.Lock()
+	defer v.u.Unlock()
+	if v.dek == nil {
+		return "", ErrLocked
+	}
+	for _, e := range v.entries {
+		if e.ID == id {
+			return e.Password, nil
+		}
+	}
+	return "", ErrEntryMissing
+}
+
 // Add 新增条目并立即落盘。
 func (v *Vault) Add(e Entry) (Entry, error) {
 	clean, err := sanitize(e)
@@ -417,6 +432,10 @@ func (v *Vault) Update(e Entry) (Entry, error) {
 	prevCats := v.cats
 	clean.CreatedAt = prev.CreatedAt
 	clean.UpdatedAt = time.Now().UTC()
+	// 前端编辑时若未拉取/修改口令，提交为空串，此时保留原口令不变。
+	if clean.Password == "" {
+		clean.Password = prev.Password
+	}
 	if clean.UpdatedAt.Before(clean.CreatedAt) {
 		clean.UpdatedAt = clean.CreatedAt
 	}
@@ -730,12 +749,20 @@ func sanitize(e Entry) (Entry, error) {
 	return out, nil
 }
 
+const (
+	minMasterPasswordRunes = 12
+	maxMasterPasswordBytes = 1024
+)
+
 func checkMasterPassword(password string) error {
-	if len([]rune(password)) < 10 {
-		return fmt.Errorf("%w: 主密码至少 10 个字符", ErrInvalid)
+	if len([]rune(password)) < minMasterPasswordRunes {
+		return fmt.Errorf("%w: 主密码至少 %d 个字符", ErrInvalid, minMasterPasswordRunes)
 	}
-	if len(password) > 1024 {
+	if len(password) > maxMasterPasswordBytes {
 		return fmt.Errorf("%w: 主密码过长", ErrInvalid)
+	}
+	if isCommonPassword(password) {
+		return fmt.Errorf("%w: 主密码过于常见，存在泄露风险，请更换", ErrInvalid)
 	}
 	return nil
 }

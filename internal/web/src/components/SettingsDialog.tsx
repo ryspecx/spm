@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { FONT_SCALES } from '../lib/preferences'
-import { estimateStrength } from '../lib/password'
+import { useStrength, validateMasterPassword, MIN_MASTER_LENGTH } from '../lib/password'
 import { ArrowLeftIcon, CloseIcon, LockIcon, SettingsIcon } from './Icons'
 
 type Props = {
@@ -24,7 +24,7 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
   closeRef.current = onClose
   const busyRef = useRef(busy)
   busyRef.current = busy
-  const strength = estimateStrength(next)
+  const strength = useStrength(next, view === 'password')
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -41,8 +41,9 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
       setError('请输入当前主密码')
       return
     }
-    if (next.length < 10) {
-      setError('新主密码至少 10 个字符')
+    const validationError = await validateMasterPassword(next)
+    if (validationError) {
+      setError(validationError)
       return
     }
     if (next !== confirm) {
@@ -189,7 +190,7 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
                       setError('')
                     }}
                     autoComplete="new-password"
-                    placeholder="至少 10 个字符"
+                    placeholder={`至少 ${MIN_MASTER_LENGTH} 个字符`}
                     disabled={busy}
                   />
                 </label>
@@ -200,7 +201,15 @@ export function SettingsDialog({ scale, onChange, onChangePassword, onClose }: P
                       <i key={level} className={level <= strength.score ? 'on' : ''} />
                     ))}
                   </div>
-                  <span>{strength.bits > 0 ? strength.label : ''}</span>
+                  <span>{strength.bits > 0 ? `${strength.label} · 约 ${strength.bits} bit 熵` : ''}</span>
+                  {strength.warning && <p className="strength-feedback warn">{strength.warning}</p>}
+                  {strength.suggestions.length > 0 && (
+                    <ul className="strength-feedback">
+                      {strength.suggestions.slice(0, 3).map((tip) => (
+                        <li key={tip}>{tip}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 <label className="field">

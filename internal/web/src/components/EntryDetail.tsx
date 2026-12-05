@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Entry } from '../types'
+import { api } from '../api'
 import { categoryColor, formatDateTime } from '../lib/format'
 import { CopyIcon, EyeIcon, EyeOffIcon, PencilIcon, TrashIcon } from './Icons'
 
@@ -8,11 +9,50 @@ type Props = {
   onEdit: () => void
   onDelete: () => void
   onCopy: (label: string, value: string) => void
+  onError: (err: unknown) => void
 }
 
-export function EntryDetail({ entry, onEdit, onDelete, onCopy }: Props) {
+export function EntryDetail({ entry, onEdit, onDelete, onCopy, onError }: Props) {
   const [reveal, setReveal] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [password, setPassword] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function loadPassword(): Promise<string> {
+    if (password !== null) return password
+    setBusy(true)
+    try {
+      const pw = await api.fetchPassword(entry.id)
+      setPassword(pw)
+      return pw
+    } catch (err) {
+      onError(err)
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleReveal() {
+    if (!reveal) {
+      try {
+        await loadPassword()
+      } catch {
+        return
+      }
+    }
+    setReveal((v) => !v)
+  }
+
+  async function copyPassword() {
+    let pw: string
+    try {
+      pw = await loadPassword()
+    } catch {
+      return
+    }
+    onCopy('口令', pw)
+  }
 
   return (
     <article className="detail">
@@ -56,25 +96,31 @@ export function EntryDetail({ entry, onEdit, onDelete, onCopy }: Props) {
           <dt>口令</dt>
           <dd>
             <span className={reveal ? 'value mono' : 'value mono secret'}>
-              {entry.password ? (reveal ? entry.password : '•'.repeat(Math.min(entry.password.length, 24))) : '—'}
+              {password === null
+                ? '••••••••'
+                : password
+                  ? reveal
+                    ? password
+                    : '•'.repeat(Math.min(password.length, 24))
+                  : '—'}
             </span>
           </dd>
           <div className="field-tools">
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setReveal((v) => !v)}
+              onClick={() => void toggleReveal()}
               aria-label={reveal ? '隐藏口令' : '显示口令'}
-              disabled={!entry.password}
+              disabled={busy}
             >
               {reveal ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
             </button>
             <button
               type="button"
               className="icon-btn"
-              onClick={() => onCopy('口令', entry.password)}
+              onClick={() => void copyPassword()}
               aria-label="复制口令"
-              disabled={!entry.password}
+              disabled={busy}
             >
               <CopyIcon size={16} />
             </button>

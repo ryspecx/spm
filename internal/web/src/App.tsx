@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import type { Status } from './types'
+import { loadZxcvbn } from './lib/password'
 import { UnlockScreen } from './components/UnlockScreen'
 import { VaultScreen } from './components/VaultScreen'
 
@@ -25,6 +26,11 @@ export default function App() {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  // 解锁后在后台非阻塞地预取 zxcvbn 字典，让“修改主密码”打开时无需等待。
+  useEffect(() => {
+    if (phase === 'ready') void loadZxcvbn()
+  }, [phase])
 
   const handleLocked = useCallback(() => {
     setPhase('boot')

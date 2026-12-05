@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Entry, EntryInput } from '../types'
+import { api } from '../api'
 import { generatePassword } from '../lib/password'
 import { CloseIcon, EyeIcon, EyeOffIcon } from './Icons'
 
@@ -9,6 +10,7 @@ type Props = {
   categories: string[]
   onClose: () => void
   onSave: (input: EntryInput) => Promise<void>
+  onError: (err: unknown) => void
 }
 
 type Draft = EntryInput
@@ -23,14 +25,14 @@ const EMPTY: Draft = {
   notes: '',
 }
 
-export function EntryEditor({ entry, categories, onClose, onSave }: Props) {
+export function EntryEditor({ entry, categories, onClose, onSave, onError }: Props) {
   const [draft, setDraft] = useState<Draft>(() =>
     entry
       ? {
           title: entry.title,
           category: entry.category === '未分类' ? '' : entry.category,
           username: entry.username,
-          password: entry.password,
+          password: '',
           email: entry.email,
           phone: entry.phone,
           notes: entry.notes,
@@ -40,6 +42,7 @@ export function EntryEditor({ entry, categories, onClose, onSave }: Props) {
   const [reveal, setReveal] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [pwLoaded, setPwLoaded] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -65,7 +68,26 @@ export function EntryEditor({ entry, categories, onClose, onSave }: Props) {
   function fillGenerated() {
     const next = generatePassword(20)
     setDraft((prev) => ({ ...prev, password: next }))
+    setPwLoaded(true)
     setReveal(true)
+  }
+
+  // 编辑时口令不在列表里，只有点击“可见”才按需拉取；未拉取直接保存则保留原口令。
+  async function toggleReveal() {
+    if (!reveal && entry && !pwLoaded && draft.password === '') {
+      setBusy(true)
+      try {
+        const pw = await api.fetchPassword(entry.id)
+        setDraft((prev) => ({ ...prev, password: pw }))
+        setPwLoaded(true)
+      } catch (err) {
+        onError(err)
+        setBusy(false)
+        return
+      }
+      setBusy(false)
+    }
+    setReveal((v) => !v)
   }
 
   async function submit(event: FormEvent) {
@@ -180,15 +202,16 @@ export function EntryEditor({ entry, categories, onClose, onSave }: Props) {
                 value={draft.password}
                 onChange={update('password')}
                 maxLength={512}
-                placeholder="留空表示暂不记录"
+                placeholder={entry ? '留空表示不变更' : '留空表示暂不记录'}
                 autoComplete="new-password"
                 spellCheck={false}
               />
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setReveal((v) => !v)}
+                onClick={() => void toggleReveal()}
                 aria-label={reveal ? '隐藏口令' : '显示口令'}
+                disabled={busy}
               >
                 {reveal ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
               </button>

@@ -613,6 +613,32 @@ textarea {
   color: var(--faint);
 }
 
+.strength-feedback {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(11px * var(--fs-scale));
+  line-height: 1.55;
+  color: var(--faint);
+}
+
+.strength-feedback li {
+  position: relative;
+  padding-left: 12px;
+}
+
+.strength-feedback li::before {
+  content: '·';
+  position: absolute;
+  left: 2px;
+}
+
+.strength-feedback.warn {
+  font-family: var(--mono);
+  letter-spacing: 0.02em;
+  color: var(--warn);
+}
+
 /* ---------- 主界面骨架 ---------- */
 
 .vault {

@@ -6,7 +6,9 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -36,15 +38,21 @@ type Server struct {
 	sess  *sessions
 	guard *guard
 	idle  time.Duration
+	priv  *rsa.PrivateKey // 进程内内存驻留，重启即轮换
 }
 
 func New(store *vault.Vault, ui http.Handler) *Server {
+	priv, err := generateKeyPair()
+	if err != nil {
+		log.Fatalf("生成 RSA 密钥对失败: %v", err)
+	}
 	return &Server{
 		store: store,
 		ui:    ui,
 		sess:  newSessions(),
 		guard: &guard{},
 		idle:  idleTimeout,
+		priv:  priv,
 	}
 }
 
@@ -65,20 +73,23 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/status", s.handleStatus)
-	mux.HandleFunc("POST /api/vault/create", s.handleCreateVault)
-	mux.HandleFunc("POST /api/vault/unlock", s.handleUnlock)
+	mux.HandleFunc("GET /api/crypto/public-key", s.handlePublicKey)
+	mux.Handle("POST /api/session/key", s.auth(s.decrypt(s.handleSetSessionKey)))
+	mux.Handle("POST /api/vault/create", s.decrypt(s.handleCreateVault))
+	mux.Handle("POST /api/vault/unlock", s.decrypt(s.handleUnlock))
 	mux.HandleFunc("POST /api/vault/lock", s.handleLock)
-	mux.Handle("POST /api/vault/password", s.auth(s.handleChangePassword))
+	mux.Handle("POST /api/vault/password", s.auth(s.decrypt(s.handleChangePassword)))
 
-	mux.Handle("GET /api/entries", s.auth(s.handleListEntries))
-	mux.Handle("POST /api/entries", s.auth(s.handleAddEntry))
-	mux.Handle("PUT /api/entries/{id}", s.auth(s.handleUpdateEntry))
-	mux.Handle("DELETE /api/entries/{id}", s.auth(s.handleDeleteEntry))
+	mux.Handle("GET /api/entries", s.auth(http.HandlerFunc(s.handleListEntries)))
+	mux.Handle("GET /api/entries/{id}/password", s.auth(http.HandlerFunc(s.handleGetPassword)))
+	mux.Handle("POST /api/entries", s.auth(s.decrypt(s.handleAddEntry)))
+	mux.Handle("PUT /api/entries/{id}", s.auth(s.decrypt(s.handleUpdateEntry)))
+	mux.Handle("DELETE /api/entries/{id}", s.auth(http.HandlerFunc(s.handleDeleteEntry)))
 
-	mux.Handle("GET /api/categories", s.auth(s.handleListCategories))
-	mux.Handle("POST /api/categories", s.auth(s.handleAddCategory))
-	mux.Handle("PUT /api/categories/{name}", s.auth(s.handleRenameCategory))
-	mux.Handle("DELETE /api/categories/{name}", s.auth(s.handleDeleteCategory))
+	mux.Handle("GET /api/categories", s.auth(http.HandlerFunc(s.handleListCategories)))
+	mux.Handle("POST /api/categories", s.auth(http.HandlerFunc(s.handleAddCategory)))
+	mux.Handle("PUT /api/categories/{name}", s.auth(http.HandlerFunc(s.handleRenameCategory)))
+	mux.Handle("DELETE /api/categories/{name}", s.auth(http.HandlerFunc(s.handleDeleteCategory)))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "接口不存在")
@@ -97,8 +108,10 @@ type statusResponse struct {
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	unlocked := false
-	if c, err := r.Cookie(cookieName); err == nil && s.sess.touch(c.Value) {
-		unlocked = true
+	if c, err := r.Cookie(cookieName); err == nil {
+		if _, ok := s.sess.touch(c.Value); ok {
+			unlocked = true
+		}
 	}
 	writeJSON(w, http.StatusOK, statusResponse{
 		Initialized: s.store.Exists(),
@@ -106,6 +119,26 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		IdleSeconds: int(s.idle.Seconds()),
 		Version:     Version,
 	})
+}
+
+// handlePublicKey 向前端下发 RSA 公钥（JWK），用于加密会话密钥与主密码。
+func (s *Server) handlePublicKey(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, publicKeyJWK(&s.priv.PublicKey))
+}
+
+// handleSetSessionKey 在已有会话上协商/刷新会话密钥，供页面刷新后恢复端到端加密。
+func (s *Server) handleSetSessionKey(w http.ResponseWriter, r *http.Request) {
+	key := sessionKeyFromContext(r)
+	c, err := r.Cookie(cookieName)
+	if err != nil || len(key) == 0 {
+		writeError(w, http.StatusBadRequest, "会话密钥缺失")
+		return
+	}
+	if !s.sess.setKey(c.Value, key) {
+		writeError(w, http.StatusUnauthorized, "保险库已锁定")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 type passwordRequest struct {
@@ -122,7 +155,7 @@ func (s *Server) handleCreateVault(w http.ResponseWriter, r *http.Request) {
 		writeVaultError(w, err)
 		return
 	}
-	if err := s.issueSession(w); err != nil {
+	if err := s.issueSession(w, sessionKeyFromContext(r)); err != nil {
 		writeError(w, http.StatusInternalServerError, "创建会话失败")
 		return
 	}
@@ -148,7 +181,7 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.guard.reset()
-	if err := s.issueSession(w); err != nil {
+	if err := s.issueSession(w, sessionKeyFromContext(r)); err != nil {
 		writeError(w, http.StatusInternalServerError, "创建会话失败")
 		return
 	}
@@ -199,13 +232,52 @@ func (s *Server) handleLock(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"unlocked": false})
 }
 
+// entryView 是条目对外的可见字段，列表与写回响应都不携带口令。
+type entryView struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Category  string    `json:"category"`
+	Username  string    `json:"username"`
+	Email     string    `json:"email"`
+	Phone     string    `json:"phone"`
+	Notes     string    `json:"notes"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+func toView(e vault.Entry) entryView {
+	return entryView{
+		ID: e.ID, Title: e.Title, Category: e.Category, Username: e.Username,
+		Email: e.Email, Phone: e.Phone, Notes: e.Notes,
+		CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+	}
+}
+
 func (s *Server) handleListEntries(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.Entries()
 	if err != nil {
 		writeVaultError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+	views := make([]entryView, 0, len(entries))
+	for _, e := range entries {
+		views = append(views, toView(e))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": views})
+}
+
+func (s *Server) handleGetPassword(w http.ResponseWriter, r *http.Request) {
+	key := sessionKeyFromContext(r)
+	if len(key) == 0 {
+		writeError(w, http.StatusUnauthorized, "保险库已锁定")
+		return
+	}
+	pw, err := s.store.EntryPassword(r.PathValue("id"))
+	if err != nil {
+		writeVaultError(w, err)
+		return
+	}
+	writeEncrypted(w, http.StatusOK, key, map[string]string{"password": pw})
 }
 
 func (s *Server) handleAddEntry(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +291,7 @@ func (s *Server) handleAddEntry(w http.ResponseWriter, r *http.Request) {
 		writeVaultError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, entry)
+	writeJSON(w, http.StatusCreated, toView(entry))
 }
 
 func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +306,7 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		writeVaultError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, entry)
+	writeJSON(w, http.StatusOK, toView(entry))
 }
 
 func (s *Server) handleDeleteEntry(w http.ResponseWriter, r *http.Request) {
@@ -295,20 +367,28 @@ func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"categories": list})
 }
 
-// auth 校验会话 Cookie 是否有效；有效则顺延空闲计时。
-func (s *Server) auth(next http.HandlerFunc) http.Handler {
+// auth 校验会话 Cookie 是否有效；有效则顺延空闲计时，并把会话密钥放入上下文。
+func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(cookieName)
-		if err != nil || !s.sess.touch(c.Value) {
+		if err != nil {
 			writeError(w, http.StatusUnauthorized, "保险库已锁定")
 			return
 		}
-		next(w, r)
+		key, ok := s.sess.touch(c.Value)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "保险库已锁定")
+			return
+		}
+		if len(key) > 0 {
+			r = r.WithContext(context.WithValue(r.Context(), sessionKeyCtx, key))
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
-func (s *Server) issueSession(w http.ResponseWriter) error {
-	token, err := s.sess.create()
+func (s *Server) issueSession(w http.ResponseWriter, key []byte) error {
+	token, err := s.sess.create(key)
 	if err != nil {
 		return err
 	}
@@ -322,38 +402,56 @@ func (s *Server) issueSession(w http.ResponseWriter) error {
 	return nil
 }
 
-// sessions 是一张内存中的令牌表，令牌本身不落盘。
+type session struct {
+	seen time.Time
+	key  []byte // 会话 AES 密钥，仅驻留内存
+}
+
+// sessions 是一张内存中的令牌表，令牌与会话密钥都不落盘。
 type sessions struct {
 	mu sync.Mutex
-	m  map[string]time.Time
+	m  map[string]*session
 }
 
 func newSessions() *sessions {
-	return &sessions{m: make(map[string]time.Time)}
+	return &sessions{m: make(map[string]*session)}
 }
 
-func (s *sessions) create() (string, error) {
+func (s *sessions) create(key []byte) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	token := hex.EncodeToString(b)
 	s.mu.Lock()
-	s.m[token] = time.Now()
+	s.m[token] = &session{seen: time.Now(), key: append([]byte(nil), key...)}
 	s.mu.Unlock()
 	return token, nil
 }
 
-func (s *sessions) touch(token string) bool {
+func (s *sessions) touch(token string) ([]byte, bool) {
 	if token == "" {
-		return false
+		return nil, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.m[token]; !ok {
+	sess, ok := s.m[token]
+	if !ok {
+		return nil, false
+	}
+	sess.seen = time.Now()
+	return sess.key, true
+}
+
+func (s *sessions) setKey(token string, key []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.m[token]
+	if !ok {
 		return false
 	}
-	s.m[token] = time.Now()
+	sess.key = append([]byte(nil), key...)
+	sess.seen = time.Now()
 	return true
 }
 
@@ -365,7 +463,7 @@ func (s *sessions) drop(token string) {
 
 func (s *sessions) clear() {
 	s.mu.Lock()
-	s.m = make(map[string]time.Time)
+	s.m = make(map[string]*session)
 	s.mu.Unlock()
 }
 
@@ -373,8 +471,8 @@ func (s *sessions) reap(idle time.Duration) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	deadline := time.Now().Add(-idle)
-	for token, seen := range s.m {
-		if seen.Before(deadline) {
+	for token, sess := range s.m {
+		if sess.seen.Before(deadline) {
 			delete(s.m, token)
 		}
 	}

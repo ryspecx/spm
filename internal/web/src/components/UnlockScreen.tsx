@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError } from '../api'
-import { estimateStrength } from '../lib/password'
+import { useStrength, validateMasterPassword, isPasswordAcceptable, MIN_MASTER_LENGTH } from '../lib/password'
 import { EyeIcon, EyeOffIcon, LockIcon, ShieldIcon } from './Icons'
 
 type Props = {
@@ -22,15 +22,18 @@ export function UnlockScreen({ mode, onUnlocked }: Props) {
     inputRef.current?.focus()
   }, [mode])
 
-  const strength = estimateStrength(password)
-  const canSubmit = !busy && password.length >= (isSetup ? 10 : 1) && (!isSetup || confirm.length > 0)
+  const strength = useStrength(password, isSetup)
+  const canSubmit =
+    !busy &&
+    (isSetup ? isPasswordAcceptable(password) && confirm.length > 0 : password.length > 0)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
     if (isSetup) {
-      if (password.length < 10) {
-        setError('主密码至少 10 个字符')
+      const validationError = await validateMasterPassword(password)
+      if (validationError) {
+        setError(validationError)
         return
       }
       if (password !== confirm) {
@@ -125,7 +128,7 @@ export function UnlockScreen({ mode, onUnlocked }: Props) {
                   setError('')
                 }}
                 autoComplete={isSetup ? 'new-password' : 'current-password'}
-                placeholder={isSetup ? '至少 10 个字符' : '输入主密码'}
+                placeholder={isSetup ? `至少 ${MIN_MASTER_LENGTH} 个字符` : '输入主密码'}
                 maxLength={1024}
                 spellCheck={false}
               />
@@ -151,6 +154,14 @@ export function UnlockScreen({ mode, onUnlocked }: Props) {
                 <span>
                   {strength.bits > 0 ? `${strength.label} · 约 ${strength.bits} bit 熵` : ''}
                 </span>
+                {strength.warning && <p className="strength-feedback warn">{strength.warning}</p>}
+                {strength.suggestions.length > 0 && (
+                  <ul className="strength-feedback">
+                    {strength.suggestions.slice(0, 3).map((tip) => (
+                      <li key={tip}>{tip}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               <label className="field">

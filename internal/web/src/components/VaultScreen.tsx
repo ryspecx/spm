@@ -425,6 +425,7 @@ export function VaultScreen({ status, onLocked }: Props) {
                   onEdit={() => setEditor({ open: true, entry: selected })}
                   onDelete={() => void remove()}
                   onCopy={copy}
+                  onError={handleError}
                 />
               </>
             ) : (
@@ -449,6 +450,7 @@ export function VaultScreen({ status, onLocked }: Props) {
           categories={cats}
           onClose={closeEditor}
           onSave={save}
+          onError={handleError}
         />
       )}
 
