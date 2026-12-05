@@ -165,12 +165,19 @@ export const api = {
     return request<{ unlocked: boolean }>('/api/vault/lock', { method: 'POST' })
   },
 
-  fetchSettings: () => request<{ port: number }>('/api/settings'),
+  fetchSettings: () =>
+    request<{ port: number; clipboard_clear_seconds: number }>('/api/settings'),
 
   updatePort: (port: number) =>
     request<{ restartRequired: boolean }>('/api/settings/port', {
       method: 'PUT',
       body: JSON.stringify({ port }),
+    }),
+
+  updateClipboardClear: (seconds: number) =>
+    request<{ saved: boolean }>('/api/settings/clipboard-clear', {
+      method: 'PUT',
+      body: JSON.stringify({ clipboard_clear_seconds: seconds }),
     }),
 
   changePassword: (current: string, next: string) =>

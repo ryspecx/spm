@@ -1,6 +1,13 @@
-import { loadClipboardClearDelay } from './preferences'
+import { DEFAULT_CLIPBOARD_CLEAR_MS } from './preferences'
 
-// 复制口令等敏感内容后，隔多久自动清空剪贴板（时长可在设置里配置，0 表示不清空）。
+// 复制口令等敏感内容后，隔多久自动清空剪贴板（时长来自服务端配置，0 表示不清空）。
+// 默认值与服务端 config.json 默认值（25 秒）保持一致，挂载后由 VaultScreen 注入实际值。
+let clearDelayMs = DEFAULT_CLIPBOARD_CLEAR_MS
+
+/** 注入服务端下发的清空延时（毫秒），供 schedule/flush 使用。 */
+export function setClipboardClearDelayMs(ms: number): void {
+  clearDelayMs = ms
+}
 
 let clearTimer: ReturnType<typeof setTimeout> | null = null
 let lastSensitive: string | null = null
@@ -60,7 +67,7 @@ async function clearIfStill(value: string): Promise<void> {
 /** 定时清空最近一次复制的敏感内容；重复调用会重置计时器。用户禁用时不做任何事。 */
 export function scheduleSensitiveClear(value: string, onCleared?: () => void): void {
   cancelSensitiveClear()
-  const delay = loadClipboardClearDelay()
+  const delay = clearDelayMs
   if (delay <= 0) {
     return
   }
@@ -92,6 +99,6 @@ export function flushSensitiveClear(): void {
   const expected = lastSensitive
   lastSensitive = null
   if (expected === null) return
-  if (loadClipboardClearDelay() <= 0) return
+  if (clearDelayMs <= 0) return
   void clearIfStill(expected)
 }

@@ -35,13 +35,14 @@ const (
 
 // Server 聚合保险库、会话表与前端资源。
 type Server struct {
-	store *vault.Vault
-	ui    http.Handler
-	sess  *sessions
-	guard *guard
-	idle  time.Duration
-	priv  *rsa.PrivateKey // 进程内内存驻留，重启即轮换
-	cfg   config.Config
+	store      *vault.Vault
+	ui         http.Handler
+	sess       *sessions
+	guard      *guard
+	idle       time.Duration
+	priv       *rsa.PrivateKey // 进程内内存驻留，重启即轮换
+	cfg        config.Config
+	listenPort int // 启动时实际绑定的端口，运行期不变（保存新端口需重启才生效）
 }
 
 func New(store *vault.Vault, ui http.Handler, cfg config.Config) *Server {
@@ -50,13 +51,14 @@ func New(store *vault.Vault, ui http.Handler, cfg config.Config) *Server {
 		log.Fatalf("生成 RSA 密钥对失败: %v", err)
 	}
 	return &Server{
-		store: store,
-		ui:    ui,
-		sess:  newSessions(),
-		guard: &guard{},
-		idle:  idleTimeout,
-		priv:  priv,
-		cfg:   cfg,
+		store:      store,
+		ui:         ui,
+		sess:       newSessions(),
+		guard:      &guard{},
+		idle:       idleTimeout,
+		priv:       priv,
+		cfg:        cfg,
+		listenPort: cfg.Port,
 	}
 }
 
@@ -98,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /api/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
 	mux.Handle("PUT /api/settings/port", s.auth(http.HandlerFunc(s.handleUpdatePort)))
+	mux.Handle("PUT /api/settings/clipboard-clear", s.auth(http.HandlerFunc(s.handleUpdateClipboardClear)))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "接口不存在")
@@ -126,7 +129,7 @@ func (s *Server) originGuard(next http.Handler) http.Handler {
 
 func (s *Server) isAllowedOrigin(origin string) bool {
 	for _, host := range []string{"127.0.0.1", "localhost"} {
-		if origin == "http://"+host+":"+strconv.Itoa(s.cfg.Port) {
+		if origin == "http://"+host+":"+strconv.Itoa(s.listenPort) {
 			return true
 		}
 	}
@@ -156,12 +159,16 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsResponse struct {
-	Port int `json:"port"`
+	Port                  int `json:"port"`
+	ClipboardClearSeconds int `json:"clipboard_clear_seconds"`
 }
 
 // handleGetSettings 返回当前应用配置（解锁后可见）。
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, settingsResponse{Port: s.cfg.Port})
+	writeJSON(w, http.StatusOK, settingsResponse{
+		Port:                  s.cfg.Port,
+		ClipboardClearSeconds: s.cfg.ClipboardClearSeconds,
+	})
 }
 
 type updatePortRequest struct {
@@ -191,6 +198,35 @@ func (s *Server) handleUpdatePort(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg = next
 	writeJSON(w, http.StatusOK, map[string]any{"restartRequired": true})
+}
+
+type updateClipboardClearRequest struct {
+	ClipboardClearSeconds int `json:"clipboard_clear_seconds"`
+}
+
+// handleUpdateClipboardClear 修改剪贴板自动清空延时（秒）并写入配置；即时生效，无需重启。
+func (s *Server) handleUpdateClipboardClear(w http.ResponseWriter, r *http.Request) {
+	var req updateClipboardClearRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		return
+	}
+	next := s.cfg
+	next.ClipboardClearSeconds = req.ClipboardClearSeconds
+	if err := next.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.ClipboardClearSeconds == s.cfg.ClipboardClearSeconds {
+		writeJSON(w, http.StatusOK, map[string]any{"saved": true})
+		return
+	}
+	if err := config.Save(next); err != nil {
+		log.Printf("保存配置失败: %v", err)
+		writeError(w, http.StatusInternalServerError, "保存配置失败")
+		return
+	}
+	s.cfg = next
+	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
 }
 
 // handlePublicKey 向前端下发 RSA 公钥（JWK），用于加密会话密钥与主密码。

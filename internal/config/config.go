@@ -20,15 +20,22 @@ const (
 	defaultPort = 8080
 	minPort     = 1
 	maxPort     = 65535
+
+	defaultClipboardClearSeconds = 25
+	// 0 表示不自动清空；上限 24 小时，避免误设过大值。
+	maxClipboardClearSeconds = 86400
 )
 
 // Config 是持久化到 config.json 的应用配置。
 type Config struct {
-	Port int `json:"port"`
+	Port                  int `json:"port"`
+	ClipboardClearSeconds int `json:"clipboard_clear_seconds"` // 复制口令后自动清空剪贴板的延时（秒）；0 表示不清空
 }
 
 // Default 返回默认配置。
-func Default() Config { return Config{Port: defaultPort} }
+func Default() Config {
+	return Config{Port: defaultPort, ClipboardClearSeconds: defaultClipboardClearSeconds}
+}
 
 // DataDir 返回数据目录路径。
 func DataDir() string { return dataDir }
@@ -43,6 +50,9 @@ func VaultPath() string { return filepath.Join(dataDir, "vault.spm") }
 func (c Config) Validate() error {
 	if c.Port < minPort || c.Port > maxPort {
 		return fmt.Errorf("端口必须在 %d-%d 之间", minPort, maxPort)
+	}
+	if c.ClipboardClearSeconds < 0 || c.ClipboardClearSeconds > maxClipboardClearSeconds {
+		return fmt.Errorf("剪贴板清空延时必须在 0-%d 秒之间（0 表示不自动清空）", maxClipboardClearSeconds)
 	}
 	return nil
 }
@@ -65,6 +75,14 @@ func Load() (Config, error) {
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Default(), fmt.Errorf("解析配置失败: %w", err)
+	}
+	// 兼容旧配置文件：未写入 clipboard_clear_seconds 时回填默认值。
+	// 0 是合法值（不自动清空），不能用零值判断字段是否缺失，故检查原始键。
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err == nil {
+		if _, ok := raw["clipboard_clear_seconds"]; !ok {
+			cfg.ClipboardClearSeconds = defaultClipboardClearSeconds
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return Default(), err

@@ -1596,10 +1596,20 @@ textarea {
   outline-offset: 1px;
 }
 
+.settings-suffix {
+  font-size: calc(13px * var(--fs-scale));
+  color: var(--dim);
+  white-space: nowrap;
+}
+
 .settings-hint {
-  margin: 8px 0 0;
+  margin: 0;
   font-size: calc(12px * var(--fs-scale));
   color: var(--accent);
+}
+
+.settings-hint.error {
+  color: #ff9c93;
 }
 
 .settings-preview {

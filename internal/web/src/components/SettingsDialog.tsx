@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from '../api'
-import { CLIPBOARD_CLEAR_OPTIONS, FONT_SCALES } from '../lib/preferences'
+import { FONT_SCALES } from '../lib/preferences'
 import { useStrength, validateMasterPassword, MIN_MASTER_LENGTH } from '../lib/password'
 import { ArrowLeftIcon, CloseIcon, LockIcon, SettingsIcon, ShieldIcon } from './Icons'
+
+// 数字输入规范化：只保留数字并夹取到 [min, max]，去除前导零；空串表示未填写。
+function sanitizeInt(value: string, min: number, max: number): string {
+  const digits = value.replace(/[^\d]/g, '')
+  if (digits === '') return ''
+  const n = Number(digits)
+  if (n > max) return String(max)
+  if (n < min) return String(min)
+  return String(n)
+}
 
 type Props = {
   scale: number
@@ -34,6 +44,12 @@ export function SettingsDialog({
   const [portInput, setPortInput] = useState('')
   const [savingPort, setSavingPort] = useState(false)
   const [portSaved, setPortSaved] = useState(false)
+  const [clipboardInput, setClipboardInput] = useState(() => String(Math.round(clipboardClearMs / 1000)))
+  const [savingClipboard, setSavingClipboard] = useState(false)
+  const [clipboardSaved, setClipboardSaved] = useState(false)
+  const currentClipboardSeconds = Math.round(clipboardClearMs / 1000)
+  const portError = port !== null && portInput.trim() === '' ? '请输入端口（1-65535 的整数）' : ''
+  const clipboardError = clipboardInput.trim() === '' ? '请输入秒数（0-86400，0 表示不自动清空）' : ''
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const busyRef = useRef(busy)
@@ -59,6 +75,31 @@ export function SettingsDialog({
       })
       .catch((err) => setError(err instanceof Error ? err.message : '读取设置失败'))
   }, [view, port])
+
+  // 剪贴板延时输入框始终与父组件的最新值同步（config.json 可能被外部修改）。
+  useEffect(() => {
+    setClipboardInput(String(currentClipboardSeconds))
+    setClipboardSaved(false)
+  }, [currentClipboardSeconds])
+
+  async function saveClipboard() {
+    const n = Number(clipboardInput)
+    if (!Number.isInteger(n) || n < 0 || n > 86400) {
+      setError('剪贴板清空延迟必须是 0-86400 之间的整数（0 表示不自动清空）')
+      return
+    }
+    setSavingClipboard(true)
+    setError('')
+    try {
+      await api.updateClipboardClear(n)
+      setClipboardSaved(true)
+      onClipboardClearChange(n * 1000) // 成功后通知父组件更新内存计时器与显示
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSavingClipboard(false)
+    }
+  }
 
   async function savePort() {
     const n = Number(portInput)
@@ -160,7 +201,7 @@ export function SettingsDialog({
                 </span>
               </button>
 
-              <button type="button" className="settings-menu-row" onClick={() => setView('security')}>
+              <button type="button" className="settings-menu-row" onClick={() => { setError(''); setView('security') }}>
                 <span className="menu-icon">
                   <ShieldIcon size={17} />
                 </span>
@@ -168,7 +209,7 @@ export function SettingsDialog({
                   <b>安全</b>
                   <em>
                     剪贴板自动清空 · 当前{' '}
-                    {CLIPBOARD_CLEAR_OPTIONS.find((o) => o.value === clipboardClearMs)?.label}
+                    {clipboardClearMs <= 0 ? '从不' : `${currentClipboardSeconds} 秒`}
                   </em>
                 </span>
                 <span className="menu-arrow" aria-hidden="true">
@@ -222,36 +263,48 @@ export function SettingsDialog({
 
           {view === 'security' && (
             <>
+              {error && <p className="settings-hint error" role="alert">{error}</p>}
               <section className="settings-section" aria-labelledby="clipboard-title">
                 <div className="settings-section-head">
                   <h3 id="clipboard-title">剪贴板自动清空</h3>
-                  <p>复制口令后，超过设定时长自动清空剪贴板；选择「从不」则不会自动清空（包括锁定保险库时）。</p>
+                  <p>复制口令后，超过设定时长自动清空剪贴板；取值 0-86400 秒，设为 0 则不会自动清空（包括锁定保险库时）。保存后即时生效。</p>
                 </div>
                 <div className="settings-row">
                   <div className="settings-label">
                     <span>清空延迟</span>
-                    <em>当前 {CLIPBOARD_CLEAR_OPTIONS.find((o) => o.value === clipboardClearMs)?.label}</em>
+                    <em>当前 {clipboardClearMs <= 0 ? '从不' : `${currentClipboardSeconds} 秒`}</em>
                   </div>
-                  <div className="seg" role="group" aria-label="剪贴板自动清空延迟">
-                    {CLIPBOARD_CLEAR_OPTIONS.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        className={clipboardClearMs === option.value ? 'fs-chip active' : 'fs-chip'}
-                        aria-pressed={clipboardClearMs === option.value}
-                        onClick={() => onClipboardClearChange(option.value)}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
+                  <div className="port-editor">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={clipboardInput}
+                      onChange={(event) => {
+                        setClipboardInput(sanitizeInt(event.target.value, 0, 86400))
+                        setClipboardSaved(false)
+                        setError('')
+                      }}
+                      disabled={savingClipboard}
+                      aria-invalid={clipboardError !== ''}
+                    />
+                    <span className="settings-suffix">秒</span>
+                    <button
+                      type="button"
+                      onClick={saveClipboard}
+                      disabled={savingClipboard || clipboardError !== '' || clipboardInput === String(currentClipboardSeconds)}
+                    >
+                      {savingClipboard ? '保存中…' : '保存'}
+                    </button>
                   </div>
                 </div>
+                {clipboardError && <p className="settings-hint error" role="alert">{clipboardError}</p>}
+                {clipboardSaved && <p className="settings-hint">已保存，即时生效。</p>}
               </section>
 
               <section className="settings-section" aria-labelledby="bind-title">
                 <div className="settings-section-head">
                   <h3 id="bind-title">监听地址</h3>
-                  <p>仅监听本机回环地址 127.0.0.1，可在此修改服务端口；保存后需重启应用生效。</p>
+                  <p>仅监听本机回环地址 127.0.0.1，可在此修改服务端口（1-65535 的整数）；保存后需重启应用生效。</p>
                 </div>
                 <div className="settings-row">
                   <div className="settings-label">
@@ -261,27 +314,28 @@ export function SettingsDialog({
                   <div className="port-editor">
                     <span className="port-host">127.0.0.1 :</span>
                     <input
-                      type="number"
-                      min={1}
-                      max={65535}
+                      type="text"
+                      inputMode="numeric"
                       value={portInput}
                       onChange={(event) => {
-                        setPortInput(event.target.value)
+                        setPortInput(sanitizeInt(event.target.value, 1, 65535))
                         setPortSaved(false)
                         setError('')
                       }}
                       disabled={port === null || savingPort}
+                      aria-invalid={portError !== ''}
                     />
                     <button
                       type="button"
                       onClick={savePort}
-                      disabled={port === null || savingPort || portInput === String(port)}
+                      disabled={port === null || savingPort || portError !== '' || portInput === String(port)}
                     >
                       {savingPort ? '保存中…' : '保存'}
                     </button>
                   </div>
-                  {portSaved && <p className="settings-hint">已保存，请重启应用使新端口生效。</p>}
                 </div>
+                {portError && <p className="settings-hint error" role="alert">{portError}</p>}
+                {portSaved && <p className="settings-hint">已保存，请重启应用使新端口生效。</p>}
               </section>
             </>
           )}

@@ -5,12 +5,17 @@ import { categoryColor, formatClock } from '../lib/format'
 import { filterEntries } from '../lib/filter'
 import {
   applyFontScale,
-  loadClipboardClearDelay,
+  DEFAULT_CLIPBOARD_CLEAR_MS,
   loadFontScale,
-  saveClipboardClearDelay,
   saveFontScale,
 } from '../lib/preferences'
-import { cancelSensitiveClear, copyToClipboard, flushSensitiveClear, scheduleSensitiveClear } from '../lib/clipboard'
+import {
+  cancelSensitiveClear,
+  copyToClipboard,
+  flushSensitiveClear,
+  scheduleSensitiveClear,
+  setClipboardClearDelayMs,
+} from '../lib/clipboard'
 import { useIdleLock } from '../hooks/useIdleLock'
 import { CategoryManager } from './CategoryManager'
 import { DonationDialog } from './DonationDialog'
@@ -49,7 +54,7 @@ export function VaultScreen({ status, onLocked }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [donationOpen, setDonationOpen] = useState(false)
   const [fontScale, setFontScale] = useState<number>(loadFontScale)
-  const [clipboardClearMs, setClipboardClearMs] = useState<number>(loadClipboardClearDelay)
+  const [clipboardClearMs, setClipboardClearMs] = useState<number>(DEFAULT_CLIPBOARD_CLEAR_MS)
   const [toasts, setToasts] = useState<Toast[]>([])
   const narrow = useNarrowLayout()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -114,6 +119,25 @@ export function VaultScreen({ status, onLocked }: Props) {
       cancelled = true
     }
   }, [notify, onLocked])
+
+  // 挂载后拉取服务端配置的剪贴板清空延时，注入到剪贴板模块与本地状态。
+  useEffect(() => {
+    let cancelled = false
+    api
+      .fetchSettings()
+      .then((settings) => {
+        if (cancelled) return
+        const ms = settings.clipboard_clear_seconds * 1000
+        setClipboardClearMs(ms)
+        setClipboardClearDelayMs(ms)
+      })
+      .catch(() => {
+        // 拉取失败时保持默认值，不影响条目加载
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -275,7 +299,7 @@ export function VaultScreen({ status, onLocked }: Props) {
 
   const changeClipboardClear = useCallback((ms: number) => {
     setClipboardClearMs(ms)
-    saveClipboardClearDelay(ms)
+    setClipboardClearDelayMs(ms)
     cancelSensitiveClear() // 立即生效：取消已排程的清空
   }, [])
 
