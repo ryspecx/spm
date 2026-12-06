@@ -226,8 +226,13 @@ export function VaultScreen({ status, onLocked }: Props) {
           notify('条目已创建')
         }
         setEditor({ open: false, entry: null })
+        // 新分类插入到系统分类“未分类”之前，保证它始终排在最后一项。
         const nextCategory = input.category.trim() || '未分类'
-        setCats((prev) => (prev.includes(nextCategory) ? prev : [...prev, nextCategory]))
+        setCats((prev) => {
+          if (prev.includes(nextCategory)) return prev
+          const idx = prev.indexOf('未分类')
+          return idx < 0 ? [...prev, nextCategory] : [...prev.slice(0, idx), nextCategory, ...prev.slice(idx)]
+        })
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           onLocked()
