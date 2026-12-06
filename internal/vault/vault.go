@@ -25,8 +25,6 @@
 //	34..94  KEK 包装的 DEK：nonce (12) || AES-256-GCM 密文 (48)
 //	94..    载荷：nonce (12) || AES-256-GCM 密文（DEK 加密）
 //
-// 版本 1（旧格式）没有 DEK，主密码派生密钥直接加密载荷；解锁时会自动
-// 升级为版本 2。
 package vault
 
 import (
