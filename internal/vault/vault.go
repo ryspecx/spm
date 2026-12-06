@@ -24,7 +24,6 @@
 //	18..34  盐值 (16)
 //	34..94  KEK 包装的 DEK：nonce (12) || AES-256-GCM 密文 (48)
 //	94..    载荷：nonce (12) || AES-256-GCM 密文（DEK 加密）
-//
 package vault
 
 import (
@@ -37,6 +36,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -533,7 +533,7 @@ func (v *Vault) AddCategory(name string) ([]string, error) {
 			return nil, fmt.Errorf("%w: 分类数量已达上限", ErrInvalid)
 		}
 		prev := v.cats
-		v.cats = append(v.cats, clean)
+		v.cats = withCategory(v.cats, clean)
 		if err := v.persistLocked(); err != nil {
 			v.cats = prev
 			return nil, err
@@ -688,6 +688,20 @@ func normalizeCategories(list []string, entries []Entry) []string {
 	for _, entry := range entries {
 		add(entry.Category)
 	}
+	// 系统分类“未分类”固定为最后一项；修复历史数据中它被新分类挤到中间的情况。
+	return moveToEnd(out, DefaultUncategorized)
+}
+
+// moveToEnd 把 name 移到列表末尾；不存在或已在末尾时原样返回。
+func moveToEnd(list []string, name string) []string {
+	idx := slices.Index(list, name)
+	if idx < 0 || idx == len(list)-1 {
+		return list
+	}
+	out := make([]string, 0, len(list))
+	out = append(out, list[:idx]...)
+	out = append(out, list[idx+1:]...)
+	out = append(out, name)
 	return out
 }
 
@@ -695,10 +709,15 @@ func withCategory(list []string, name string) []string {
 	if name == "" || containsString(list, name) {
 		return list
 	}
+	// 新分类插到“未分类”之前，保证系统分类始终排在最后。
 	out := make([]string, 0, len(list)+1)
+	if idx := slices.Index(list, DefaultUncategorized); idx >= 0 {
+		out = append(out, list[:idx]...)
+		out = append(out, name)
+		return append(out, list[idx:]...)
+	}
 	out = append(out, list...)
-	out = append(out, name)
-	return out
+	return append(out, name)
 }
 
 func containsString(list []string, name string) bool {
