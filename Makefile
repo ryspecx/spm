@@ -1,6 +1,3 @@
-# SPM — Secure Password Manager
-# 前端构建产物会被内嵌进 Go 二进制，因此 build 依赖 web。
-
 GOOS := $(shell go env GOOS)
 ifeq ($(GOOS),windows)
 BIN := spm.exe
@@ -8,49 +5,58 @@ else
 BIN := spm
 endif
 
-ADDR ?= 127.0.0.1:8080
-DATA ?= ./data
-WEB  := internal/web
+APP := spm
+GO ?= go
+NPM ?= npm
+WEB_DIR := spm-web
+DIST := internal/web/dist
+BUILD_FLAGS := -trimpath
+LDFLAGS := -s -w
 
-.PHONY: all build web deps dev run test vet fmt check clean
+.PHONY: all deps web build run test fmt vet tidy check clean dist
 
 all: build
 
-## deps: 安装前端依赖（首次构建或依赖变更后执行）
+# 安装前端依赖
 deps:
-	npm --prefix $(WEB) ci
+	cd $(WEB_DIR) && $(NPM) install
 
-## web: 类型检查并构建前端到 internal/webui/dist
-web:
-	npm --prefix $(WEB) run build
+# 构建前端静态文件到 internal/web/dist，供后端嵌入
+web: deps
+	cd $(WEB_DIR) && $(NPM) run build
 
-## build: 构建前端并编译 Go 二进制
+# 构建当前平台可执行文件
 build: web
-	go build -trimpath -o $(BIN) .
+	$(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/spm
 
-## dev: 启动前端开发服务器（/api 代理到 8080）
-dev:
-	npm --prefix $(WEB) run dev
-
-## run: 构建并启动服务
+# 构建并运行
 run: build
-	./$(BIN) -addr $(ADDR) -data $(DATA)
+	./$(APP)
 
-## test: 运行 Go 单元测试
+# 运行后端测试
 test:
-	go test ./...
+	$(GO) test ./...
 
-## vet: 静态检查
-vet:
-	go vet ./...
-
-## fmt: 格式化 Go 代码
 fmt:
-	gofmt -l -w main.go ./internal
+	$(GO) fmt ./...
 
-## check: 格式、静态检查与测试
+vet:
+	$(GO) vet ./...
+
+tidy:
+	$(GO) mod tidy
+
+# 代码质量检查
 check: fmt vet test
 
-## clean: 删除二进制（前端产物保留，避免 go build 因缺少 dist 失败）
+# 交叉编译多平台产物到 dist 目录
+dist: web
+	mkdir -p dist
+	GOOS=linux GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-linux-amd64/$(BIN) ./cmd/spm
+	GOOS=linux GOARCH=arm64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-linux-arm64/$(BIN) ./cmd/spm
+	GOOS=darwin GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-darwin-amd64/$(BIN) ./cmd/spm
+	GOOS=darwin GOARCH=arm64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-darwin-arm64/$(BIN) ./cmd/spm
+	GOOS=windows GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-windows-amd64/$(BIN) ./cmd/spm
+
 clean:
-	rm -f $(BIN)
+	rm -rf $(DIST) dist $(BIN) $(APP).log

@@ -36,10 +36,18 @@ go.work.sum
 .DS_Store
 Thumbs.db
 
-# Project files
-/spm
-/spm.exe
-/internal/web/node_modules/
-/internal/webui/dist/
-/data/
-*.log
+# Frontend
+spm-web/node_modules/
+spm-web/dist/
+*.local
+
+# Backend
+spm
+spm.exe
+dist/
+internal/web/dist/
+
+# Project file
+spm.log
+vault.spm
+vault.spm.*
