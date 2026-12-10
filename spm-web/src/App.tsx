@@ -6,38 +6,55 @@ import type { Snapshot } from './types'
 
 type Phase = 'connecting' | 'setup' | 'unlock' | 'unlocked' | 'error'
 
+interface BootState {
+  phase: Phase
+  snapshot: Snapshot | null
+  error: string
+}
+
+/** 连接本地服务并解析首屏应进入的状态，纯异步、不接触组件状态。 */
+async function loadBootState(): Promise<BootState> {
+  try {
+    await client.connect()
+    const status = await client.status()
+    if (!status.initialized) {
+      return { phase: 'setup', snapshot: null, error: '' }
+    }
+    if (status.unlocked) {
+      return { phase: 'unlocked', snapshot: await client.snapshot(), error: '' }
+    }
+    return { phase: 'unlock', snapshot: null, error: '' }
+  } catch (err) {
+    return {
+      phase: 'error',
+      snapshot: null,
+      error: err instanceof Error ? err.message : '无法连接本地服务',
+    }
+  }
+}
+
 /** 应用根组件：负责连接、初始化状态与解锁流程。 */
 export default function App() {
   const [phase, setPhase] = useState<Phase>('connecting')
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [error, setError] = useState('')
 
-  const bootstrap = useCallback(async () => {
-    setPhase('connecting')
-    setError('')
-    try {
-      await client.connect()
-      const status = await client.status()
-      if (!status.initialized) {
-        setPhase('setup')
-        return
-      }
-      if (status.unlocked) {
-        const current = await client.snapshot()
-        setSnapshot(current)
-        setPhase('unlocked')
-        return
-      }
-      setPhase('unlock')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '无法连接本地服务')
-      setPhase('error')
-    }
+  const applyBootState = useCallback((next: BootState) => {
+    setSnapshot(next.snapshot)
+    setError(next.error)
+    setPhase(next.phase)
   }, [])
 
   useEffect(() => {
-    void bootstrap()
-  }, [bootstrap])
+    void loadBootState().then(applyBootState)
+  }, [applyBootState])
+
+  /** 重试连接：先在事件中恢复初始状态，再重新握手。 */
+  function retry() {
+    setPhase('connecting')
+    setError('')
+    void loadBootState().then(applyBootState)
+  }
 
   function handleUnlocked(initial: Snapshot) {
     setSnapshot(initial)
@@ -63,7 +80,7 @@ export default function App() {
         <div className="boot-card">
           <h1>无法连接本地服务</h1>
           <p>{error}</p>
-          <button type="button" className="btn primary" onClick={() => void bootstrap()}>
+          <button type="button" className="btn primary" onClick={retry}>
             重试连接
           </button>
         </div>

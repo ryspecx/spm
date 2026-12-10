@@ -20,7 +20,7 @@ export function EntryDetail({ entry, snapshot, onEdit, onDelete, onToast }: Entr
   const [hideAt, setHideAt] = useState<Record<SecretField, number>>({ password: 0, note: 0 })
   const [now, setNow] = useState(() => Date.now())
   const timers = useRef<Record<SecretField, number | null>>({ password: null, note: null })
-  const entryIdRef = useRef<string | null>(null)
+  const currentId = entry?.id ?? null
 
   const cacheExpire = snapshot.settings.cache_expire_seconds
   const autoHide = Math.max(snapshot.settings.auto_hide_seconds, 1)
@@ -37,28 +37,24 @@ export function EntryDetail({ entry, snapshot, onEdit, onDelete, onToast }: Entr
     }
   }
 
-  // 切换条目时清除前端明文、倒计时与定时器，并清理后端缓存。
+  // 条目切换时由父组件通过 key 重新挂载本组件，明文与倒计时状态随之重置；
+  // 这里只负责卸载时清理定时器与后端明文缓存。
   useEffect(() => {
-    const previousId = entryIdRef.current
-    entryIdRef.current = entry?.id ?? null
-    setPassword(null)
-    setNote(null)
-    setLoading(null)
-    clearTimers()
-    setHideAt({ password: 0, note: 0 })
-    if (previousId) {
-      void client.hide(previousId, 'password').catch(() => undefined)
-      void client.hide(previousId, 'note').catch(() => undefined)
+    if (!currentId) {
+      return
     }
-    return clearTimers
-  }, [entry?.id])
+    return () => {
+      clearTimers()
+      void client.hide(currentId, 'password').catch(() => undefined)
+      void client.hide(currentId, 'note').catch(() => undefined)
+    }
+  }, [currentId])
 
   // 只在存在待自动隐藏的字段时启动计时，用于刷新倒计时剩余秒数。
   useEffect(() => {
     if (!counting) {
       return
     }
-    setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 500)
     return () => window.clearInterval(timer)
   }, [counting])

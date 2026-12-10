@@ -158,6 +158,19 @@ export function GithubIcon({ size = 18, className }: IconProps) {
   )
 }
 
+/** 调色板图标（页面风格）。 */
+export function PaletteIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 1.9-4.1 2.5 2.5 0 0 1 1.9-4.1H19a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z" />
+      <circle cx="7.6" cy="11.2" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="10.2" cy="7.4" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="14.6" cy="7.6" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="17.4" cy="11.4" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 /** 抓取图标（拖拽排序提示）。 */
 export function GripIcon({ size = 14, className }: IconProps) {
   return (

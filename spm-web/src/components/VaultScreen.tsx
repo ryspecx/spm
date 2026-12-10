@@ -7,11 +7,13 @@ import { DonateModal } from './DonateModal'
 import { EntryDetail } from './EntryDetail'
 import { EntryFormModal } from './EntryFormModal'
 import { EntryList } from './EntryList'
-import { DownloadIcon, GiftIcon, LockIcon, MenuIcon, SearchIcon, SettingsIcon, ShieldIcon } from './Icons'
+import { DownloadIcon, GiftIcon, LockIcon, MenuIcon, PaletteIcon, SearchIcon, SettingsIcon, ShieldIcon } from './Icons'
 import { ConfirmDialog } from './Modal'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar } from './Sidebar'
+import { ThemePicker } from './ThemePicker'
 import { Toast } from './Toast'
+import { applyTheme, readStoredTheme, THEME_STORAGE_KEY, type ThemeId } from '../theme'
 
 interface VaultScreenProps {
   initialSnapshot: Snapshot
@@ -59,6 +61,8 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
   const [deleteEntry, setDeleteEntry] = useState<EntryView | null>(null)
   const [pane, setPane] = useState<Pane>('list')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [themeOpen, setThemeOpen] = useState(false)
+  const [theme, setTheme] = useState<ThemeId>(readStoredTheme)
   const compact = useCompact()
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [zoom, setZoom] = useState<number>(() => {
@@ -97,12 +101,15 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
     window.localStorage.setItem('spm.zoom', String(zoom))
   }, [zoom])
 
-  // 分类被删除后回到“全部条目”。
+  // 页面风格：应用到根元素并保存在浏览器本地。
   useEffect(() => {
-    if (selectedCategory && !snapshot.categories.includes(selectedCategory)) {
-      setSelectedCategory(null)
-    }
-  }, [snapshot.categories, selectedCategory])
+    applyTheme(theme)
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+  }, [theme])
+
+  // 分类被删除后自动回到“全部条目”，无需在 effect 中回写状态。
+  const activeCategory =
+    selectedCategory && snapshot.categories.includes(selectedCategory) ? selectedCategory : null
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {}
@@ -116,7 +123,7 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
     const keyword = search.trim().toLowerCase()
     return snapshot.entries.filter((entry) => {
       if (!keyword) {
-        return !selectedCategory || entry.category === selectedCategory
+        return !activeCategory || entry.category === activeCategory
       }
       // 全局搜索：命中标题、账号、分类、绑定邮箱或绑定手机号。
       return [entry.title, entry.account, entry.category, entry.bind_email, entry.bind_phone]
@@ -124,16 +131,10 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
         .toLowerCase()
         .includes(keyword)
     })
-  }, [snapshot.entries, selectedCategory, search])
+  }, [snapshot.entries, activeCategory, search])
 
-  useEffect(() => {
-    if (selectedEntryId && filtered.some((entry) => entry.id === selectedEntryId)) {
-      return
-    }
-    setSelectedEntryId(filtered[0]?.id ?? null)
-  }, [filtered, selectedEntryId])
-
-  const currentEntry = filtered.find((entry) => entry.id === selectedEntryId) ?? null
+  // 选中的条目被过滤掉时，直接回落到列表首条，避免用 effect 回写选中状态。
+  const currentEntry = filtered.find((entry) => entry.id === selectedEntryId) ?? filtered[0] ?? null
 
   useEffect(() => {
     return () => {
@@ -241,6 +242,15 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
         </div>
         <div className="topbar-actions">
           <AutoLockTimer idleSeconds={idleSeconds} onLocked={onLocked} />
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => setThemeOpen(true)}
+            title="页面风格"
+            aria-label="页面风格"
+          >
+            <PaletteIcon size={17} />
+          </button>
           <button type="button" className="btn ghost small" onClick={() => setBackupOpen(true)}>
             <DownloadIcon size={16} />
             备份
@@ -289,7 +299,7 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
       <main className={`workspace ${compact ? 'compact' : ''}`} data-pane={pane}>
         <Sidebar
           snapshot={snapshot}
-          selected={selectedCategory}
+          selected={activeCategory}
           total={snapshot.entries.length}
           counts={counts}
           onSelect={(name) => {
@@ -310,7 +320,7 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
           entries={filtered}
           snapshot={snapshot}
           selectedId={currentEntry?.id ?? null}
-          filterLabel={search.trim() ? '搜索结果' : selectedCategory ?? '全部条目'}
+          filterLabel={search.trim() ? '搜索结果' : activeCategory ?? '全部条目'}
           onSelect={(id) => {
             setSelectedEntryId(id)
             if (compact) {
@@ -320,6 +330,7 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
           onAdd={() => setFormTarget('new')}
         />
         <EntryDetail
+          key={currentEntry?.id ?? 'empty'}
           entry={currentEntry}
           snapshot={snapshot}
           onEdit={(entry) => setFormTarget(entry)}
@@ -365,6 +376,10 @@ export function VaultScreen({ initialSnapshot, onLocked }: VaultScreenProps) {
           onZoom={setZoom}
           onPreviewFont={previewFont}
         />
+      ) : null}
+
+      {themeOpen ? (
+        <ThemePicker current={theme} onSelect={setTheme} onClose={() => setThemeOpen(false)} />
       ) : null}
 
       {donateOpen ? <DonateModal onClose={() => setDonateOpen(false)} /> : null}

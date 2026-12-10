@@ -29,8 +29,9 @@ export function CategoryManager({ snapshot, counts, onSnapshot, onClose, onError
   }, [])
 
   useEffect(() => {
+    const timers = colorTimers.current
     return () => {
-      Object.values(colorTimers.current).forEach((timer) => window.clearTimeout(timer))
+      Object.values(timers).forEach((timer) => window.clearTimeout(timer))
     }
   }, [])
 

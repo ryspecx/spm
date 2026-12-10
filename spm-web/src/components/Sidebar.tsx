@@ -39,16 +39,18 @@ export function Sidebar({
 
   const reorderable = snapshot.categories.filter((name) => name !== snapshot.uncategory)
 
-  // 切换分类时丢弃上一次的取色草稿，取色器只对当前选中分类生效。
   useEffect(() => {
-    setDraft(null)
-  }, [selected])
-
-  useEffect(() => {
+    const timers = colorTimers.current
     return () => {
-      Object.values(colorTimers.current).forEach((timer) => window.clearTimeout(timer))
+      Object.values(timers).forEach((timer) => window.clearTimeout(timer))
     }
   }, [])
+
+  /** 切换分类时丢弃上一次的取色草稿，取色器只对当前选中分类生效。 */
+  function selectCategory(name: string | null) {
+    setDraft(null)
+    onSelect(name)
+  }
 
   function colorOf(name: string): string {
     if (draft && draft.name === name) {
@@ -137,9 +139,9 @@ export function Sidebar({
       <button
         type="button"
         className={`category-item all ${selected === null ? 'active' : ''}`}
-        onClick={() => onSelect(null)}
+        onClick={() => selectCategory(null)}
       >
-        <span className="category-dot" style={{ background: 'linear-gradient(135deg,#38bdf8,#818cf8)' }} />
+        <span className="category-dot" style={{ background: 'linear-gradient(135deg,var(--accent-3),var(--accent-2))' }} />
         <span className="category-name">全部条目</span>
         <span className="category-count">{total}</span>
       </button>
@@ -182,7 +184,7 @@ export function Sidebar({
               <GripIcon />
             </span>
             {renderSwatch(name)}
-            <button type="button" className="category-main" onClick={() => onSelect(selected === name ? null : name)}>
+            <button type="button" className="category-main" onClick={() => selectCategory(selected === name ? null : name)}>
               <span className="category-name">{name}</span>
               <span className="category-count">{counts[name] ?? 0}</span>
             </button>
@@ -197,7 +199,7 @@ export function Sidebar({
           <button
             type="button"
             className="category-main"
-            onClick={() => onSelect(selected === snapshot.uncategory ? null : snapshot.uncategory)}
+            onClick={() => selectCategory(selected === snapshot.uncategory ? null : snapshot.uncategory)}
           >
             <span className="category-name">{snapshot.uncategory}</span>
             <span className="category-count">{counts[snapshot.uncategory] ?? 0}</span>

@@ -14,11 +14,16 @@ interface AutoLockTimerProps {
 export function AutoLockTimer({ idleSeconds, onLocked }: AutoLockTimerProps) {
   const [remaining, setRemaining] = useState(idleSeconds)
   const remainingRef = useRef(idleSeconds)
-  const deadlineRef = useRef(Date.now() + idleSeconds * 1000)
-  const lastActivityRef = useRef(Date.now())
+  // 截止时间与最近活动时间在 effect 中初始化，避免渲染期调用 Date.now()。
+  const deadlineRef = useRef(0)
+  const lastActivityRef = useRef(0)
   const lastSyncRef = useRef(0)
   const lockedRef = useRef(onLocked)
-  lockedRef.current = onLocked
+
+  // 回调通过 ref 转发，避免父组件重渲染导致心跳 effect 反复重建。
+  useEffect(() => {
+    lockedRef.current = onLocked
+  }, [onLocked])
 
   // 只有剩余秒数真正变化时才更新状态，避免无意义的重渲染。
   const update = useCallback((next: number) => {
@@ -31,6 +36,11 @@ export function AutoLockTimer({ idleSeconds, onLocked }: AutoLockTimerProps) {
 
   // 记录用户操作，用于向前端倒计时与后端心跳上报活动。
   useEffect(() => {
+    if (deadlineRef.current === 0) {
+      const start = Date.now()
+      lastActivityRef.current = start
+      deadlineRef.current = start + idleSeconds * 1000
+    }
     const onActivity = () => {
       const now = Date.now()
       lastActivityRef.current = now
