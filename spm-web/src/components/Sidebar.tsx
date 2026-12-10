@@ -126,8 +126,12 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
-        <span className="sidebar-title">密码分类</span>
-        <span className="sidebar-total">{total}</span>
+        <h2 className="sidebar-title">密码分类</h2>
+        {/* <span className="sidebar-total">{total}</span> */}
+        <button type="button" className="category-manage" onClick={onManage}>
+          <SettingsIcon size={14} />
+          <span>分类管理</span>
+        </button>
       </div>
 
       <button
@@ -200,11 +204,6 @@ export function Sidebar({
           </button>
         </div>
       </div>
-
-      <button type="button" className="category-manage" onClick={onManage}>
-        <SettingsIcon size={14} />
-        <span>分类管理</span>
-      </button>
 
       <div className="sidebar-foot">
         <button type="button" className="donate-strip" onClick={onDonate}>
