@@ -52,11 +52,19 @@ check: fmt vet test
 # 交叉编译多平台产物到 dist 目录
 dist: web
 	mkdir -p dist
-	GOOS=linux GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-linux-amd64/$(BIN) ./cmd/spm
-	GOOS=linux GOARCH=arm64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-linux-arm64/$(BIN) ./cmd/spm
-	GOOS=darwin GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-darwin-amd64/$(BIN) ./cmd/spm
-	GOOS=darwin GOARCH=arm64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-darwin-arm64/$(BIN) ./cmd/spm
-	GOOS=windows GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-windows-amd64/$(BIN) ./cmd/spm
+	GOOS=linux GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-linux-amd64/$(APP) ./cmd/spm
+	GOOS=linux GOARCH=arm64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-linux-arm64/$(APP) ./cmd/spm
+	GOOS=darwin GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-darwin-amd64/$(APP) ./cmd/spm
+	GOOS=darwin GOARCH=arm64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-darwin-arm64/$(APP) ./cmd/spm
+	GOOS=windows GOARCH=amd64 $(GO) build $(BUILD_FLAGS) -ldflags "$(LDFLAGS)" -o dist/$(APP)-windows-amd64/$(APP).exe ./cmd/spm
+
+package: dist
+	cd dist && tar -czf $(APP)-linux-amd64.tar.gz $(APP)-linux-amd64/$(APP)
+	cd dist && tar -czf $(APP)-linux-arm64.tar.gz $(APP)-linux-arm64/$(APP)
+	cd dist && tar -czf $(APP)-darwin-amd64.tar.gz $(APP)-darwin-amd64/$(APP)
+	cd dist && tar -czf $(APP)-darwin-arm64.tar.gz $(APP)-darwin-arm64/$(APP)
+	cd dist && zip -q $(APP)-windows-amd64.zip $(APP)-windows-amd64/$(APP).exe
+	@echo "打包完成"
 
 clean:
 	rm -rf $(DIST) dist $(BIN) $(APP).log
