@@ -2900,6 +2900,51 @@ html[data-scheme='light'] .btn.lock:hover {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 24px -16px rgba(var(--accent-rgb), 0.7);
 }
 
+/* 浅色下打赏弹窗原本沿用深色半透明底与浅色字，文字对比度不足。 */
+html[data-scheme='light'] .donate-tabs button {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+html[data-scheme='light'] .donate-tabs button:hover {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.24);
+  color: var(--text);
+}
+
+html[data-scheme='light'] .donate-tabs button.active.alipay {
+  background: linear-gradient(180deg, rgba(22, 119, 255, 0.16), rgba(22, 119, 255, 0.08));
+  border-color: rgba(22, 119, 255, 0.45);
+  color: #1d4ed8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 18px -12px rgba(22, 119, 255, 0.35);
+}
+
+html[data-scheme='light'] .donate-tabs button.active.wechat {
+  background: linear-gradient(180deg, rgba(7, 193, 96, 0.16), rgba(7, 193, 96, 0.08));
+  border-color: rgba(7, 193, 96, 0.45);
+  color: #15803d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 18px -12px rgba(7, 193, 96, 0.35);
+}
+
+html[data-scheme='light'] .donate-qr {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+html[data-scheme='light'] .donate-qr p {
+  color: var(--text-2);
+}
+
+html[data-scheme='light'] .donate-qr small {
+  color: var(--muted);
+}
+
+html[data-scheme='light'] .donate-note {
+  color: var(--muted);
+}
+
 html[data-scheme='light'] .search-box {
   background: rgba(255, 255, 255, 0.8);
   box-shadow: none;
