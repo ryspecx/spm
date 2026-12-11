@@ -93,15 +93,20 @@ jobs:
         include:
           - goos: linux
             goarch: amd64
+            archive_ext: tar.gz
           - goos: linux
             goarch: arm64
+            archive_ext: tar.gz
           - goos: darwin
             goarch: amd64
+            archive_ext: tar.gz
           - goos: darwin
             goarch: arm64
+            archive_ext: tar.gz
           - goos: windows
             goarch: amd64
             extension: .exe
+            archive_ext: zip
     steps:
       - name: Download source archive
         env:
@@ -127,19 +132,24 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           EXTENSION: ${{ matrix.extension }}
+          ARCHIVE_EXT: ${{ matrix.archive_ext }}
         run: |
           set -eu
           mkdir -p dist
           binary="spm-${GOOS}-${GOARCH}${EXTENSION}"
-          archive="spm-${GOOS}-${GOARCH}.tar.gz"
+          archive="spm-${GOOS}-${GOARCH}.${ARCHIVE_EXT}"
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "dist/$binary" ./cmd/spm
-          tar -C dist -czf "dist/$archive" "$binary"
+          if [ "$ARCHIVE_EXT" = zip ]; then
+            (cd dist && zip -q "$archive" "$binary")
+          else
+            tar -C dist -czf "dist/$archive" "$binary"
+          fi
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4
         with:
           name: spm-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/spm-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
+          path: dist/spm-${{ matrix.goos }}-${{ matrix.goarch }}.${{ matrix.archive_ext }}
           if-no-files-found: error
           retention-days: 7
 
@@ -161,5 +171,7 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.tar.gz
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
           generate_release_notes: true
