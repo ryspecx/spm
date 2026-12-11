@@ -42,6 +42,14 @@ jobs:
           npm --prefix spm-web run lint
           npm --prefix spm-web run build
 
+      - name: Upload embedded frontend assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: internal/web/dist/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run Go tests
         run: go test ./...
 
@@ -101,6 +109,12 @@ jobs:
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" > "$RUNNER_TEMP/source.tar.gz"
           tar -xzf "$RUNNER_TEMP/source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Download embedded frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: internal/web/dist
 
       - name: Set up Go
         uses: actions/setup-go@v5
