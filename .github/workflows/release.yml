@@ -57,12 +57,12 @@ jobs:
             -vault "$RUNNER_TEMP/release-smoke-test.spm" \
             -log "$RUNNER_TEMP/release-smoke-test.log" \
             -host 127.0.0.1 \
-            -port 18080 > "$RUNNER_TEMP/release-smoke-test.out" 2>&1 &
+            -port 8080 > "$RUNNER_TEMP/release-smoke-test.out" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
 
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/ -o "$RUNNER_TEMP/index.html" 2>/dev/null; then
+            if curl -fsS http://127.0.0.1:8080/ -o "$RUNNER_TEMP/index.html" 2>/dev/null; then
               break
             fi
             sleep 1
@@ -72,7 +72,7 @@ jobs:
           grep -q 'id="root"' "$RUNNER_TEMP/index.html"
           asset=$(grep -oE 'src="[^"]+\.js"' "$RUNNER_TEMP/index.html" | head -n 1 | cut -d '"' -f 2)
           test -n "$asset"
-          curl -fsS "http://127.0.0.1:18080/$asset" -o /dev/null
+          curl -fsS "http://127.0.0.1:8080/$asset" -o /dev/null
 
   build:
     name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
