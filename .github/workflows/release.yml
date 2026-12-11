@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Frontend, backend, and embedded-app checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install frontend dependencies
+        run: npm --prefix spm-web install --no-audit --no-fund --registry=https://registry.npmjs.org/
+
+      - name: Lint and build frontend
+        run: |
+          npm --prefix spm-web run lint
+          npm --prefix spm-web run build
+
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Build Linux smoke-test binary
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o dist/spm ./cmd/spm
+
+      - name: Smoke-test embedded frontend
+        run: |
+          set -eu
+          ./dist/spm \
+            -vault "$RUNNER_TEMP/release-smoke-test.spm" \
+            -log "$RUNNER_TEMP/release-smoke-test.log" \
+            -host 127.0.0.1 \
+            -port 18080 > "$RUNNER_TEMP/release-smoke-test.out" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/ -o "$RUNNER_TEMP/index.html" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          test -s "$RUNNER_TEMP/index.html"
+          grep -q 'id="root"' "$RUNNER_TEMP/index.html"
+          asset=$(grep -oE 'src="[^"]+\.js"' "$RUNNER_TEMP/index.html" | head -n 1 | cut -d '"' -f 2)
+          test -n "$asset"
+          curl -fsS "http://127.0.0.1:18080/$asset" -o /dev/null
+
+  build:
+    name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+            extension: .exe
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build and archive
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -eu
+          mkdir -p dist
+          binary="spm-${GOOS}-${GOARCH}${EXTENSION}"
+          archive="spm-${GOOS}-${GOARCH}.tar.gz"
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "dist/$binary" ./cmd/spm
+          tar -C dist -czf "dist/$archive" "$binary"
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: spm-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/spm-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: spm-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.gz
+          generate_release_notes: true
